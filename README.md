@@ -1,6 +1,6 @@
 <div align="center">
 
-# 💧 Rivulet
+# Rivulet - Open Source YouTube & Video Downloader Desktop App
 
 ### *A small stream carries everything you need.*
 
