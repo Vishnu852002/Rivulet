@@ -1,6 +1,103 @@
-import React, { useState, useCallback } from 'react';
-import { Link, AlertCircle, Scissors, Download, Film, ClipboardPaste, Settings2, Subtitles, ShieldOff, Tag, ChevronDown } from 'lucide-react';
+import React, { useState, useCallback, useEffect } from 'react';
+import {
+  Link2, AlertCircle, Scissors, Download, ClipboardPaste,
+  Settings2, ChevronDown, FolderDown, Sparkles, Film, Folder, ArrowUpRight, Images, Music, FileDown, Wand2, LogIn, Check, Video, Image as ImageIcon, Maximize2, ChevronLeft, ChevronRight, X, ListPlus
+} from 'lucide-react';
+import * as Slider from '@radix-ui/react-slider';
+import { motion, AnimatePresence } from 'motion/react';
+import { BorderBeam } from 'border-beam';
+import RadixSelect from '../components/RadixSelect';
 import VideoPreview from '../components/VideoPreview';
+import AppleCarousel from '../components/AppleCarousel';
+
+function humanizeError(raw) {
+  const msg = String(raw || '');
+  const low = msg.toLowerCase();
+  if (low.includes('locked its cookie') || low.includes('cookie database') || low.includes('dpapi')) {
+    return {
+      title: 'Your browser is blocking access',
+      desc: 'Chrome or Edge keeps its login file locked while open. Sign in directly here instead, or switch to Firefox.',
+      needsLogin: true,
+      canSkipCookies: true,
+      raw: msg,
+    };
+  }
+  if (low.includes('registered users') || low.includes('follow this account') || low.includes('private') || low.includes('login') || low.includes('sign in') || low.includes('401') || low.includes('403') || low.includes('redirect')) {
+    return {
+      title: 'This post requires a sign-in',
+      desc: 'Only logged-in accounts (or followers for private profiles) can view this post. Sign in once and Rivulet will remember it.',
+      needsLogin: true,
+      canSkipCookies: false,
+      raw: msg,
+    };
+  }
+  if (low.includes('age') || low.includes('confirm your age')) {
+    return {
+      title: 'Age-restricted content',
+      desc: 'Sign into your account so Rivulet can verify access.',
+      needsLogin: true,
+      canSkipCookies: false,
+      raw: msg,
+    };
+  }
+  if (low.includes('unsupported url') || low.includes('not a valid url')) {
+    return {
+      title: 'Link not recognized',
+      desc: 'Double-check the link, or pick a specific mode above (like Images & Galleries or Files).',
+      needsLogin: false,
+      canSkipCookies: false,
+      raw: msg,
+    };
+  }
+  if (low.includes('429') || low.includes('rate-limit')) {
+    return {
+      title: 'Too many requests right now',
+      desc: 'The site is temporarily slowing down requests. Wait a minute and try again.',
+      needsLogin: false,
+      canSkipCookies: false,
+      raw: msg,
+    };
+  }
+  if (low.includes('unavailable') || low.includes('removed') || low.includes('404')) {
+    return {
+      title: 'Post unavailable',
+      desc: 'This link may have been deleted, expired, or set to private.',
+      needsLogin: false,
+      canSkipCookies: false,
+      raw: msg,
+    };
+  }
+  return {
+    title: 'Could not load this link',
+    desc: msg.replace(/ERROR:\s*(\[[^\]]+\]\s*)?/i, '').split('See https://')[0].trim() || 'Please check the link and try again.',
+    needsLogin: false,
+    canSkipCookies: false,
+    raw: msg,
+  };
+}
+
+const MODES = [
+  { id: 'auto', label: 'Auto', icon: Wand2, placeholder: 'Paste any URL (YouTube, Instagram, X, Spotify, .zip, magnet)...', hint: 'Automatically routes your link to the right engine' },
+  { id: 'video', label: 'Video & Audio', icon: Film, placeholder: 'Paste YouTube, Reels, TikTok, X video, or SoundCloud URL...', hint: 'Powered by yt-dlp + ffmpeg' },
+  { id: 'images', label: 'Images & Galleries', icon: Images, placeholder: 'Paste Instagram post, X photo thread, Reddit gallery, or Pixiv URL...', hint: 'Powered by gallery-dl' },
+  { id: 'music', label: 'Music', icon: Music, placeholder: 'Paste Spotify track, album, or playlist URL...', hint: 'Powered by spotDL (MP3 / FLAC + album art)' },
+  { id: 'file', label: 'Files & Magnets', icon: FileDown, placeholder: 'Paste direct file URL (.zip, .iso, .pdf, .exe) or magnet:? link...', hint: 'Powered by aria2c (16x multi-connection)' },
+];
+
+const MUSIC_PRESETS = [
+  { id: 'mp3-art', label: 'MP3 (320k + Art)', format: 'mp3', quality: 'best', embedThumbnail: true },
+  { id: 'flac', label: 'FLAC Lossless', format: 'flac', quality: 'best', embedThumbnail: false },
+  { id: 'm4a', label: 'M4A', format: 'm4a', quality: 'best', embedThumbnail: false },
+  { id: 'opus', label: 'Opus', format: 'opus', quality: 'best', embedThumbnail: false },
+];
+
+const PRESETS = [
+  { id: 'mp4-1080', label: '1080p MP4', format: 'mp4', quality: '1080', embedThumbnail: false },
+  { id: 'mp4-best', label: 'Best MP4', format: 'mp4', quality: 'best', embedThumbnail: false },
+  { id: 'mp4-4k', label: '4K MP4', format: 'mp4', quality: '2160', embedThumbnail: false },
+  { id: 'mp3-art', label: 'MP3 + Art', format: 'mp3', quality: 'best', embedThumbnail: true },
+  { id: 'flac', label: 'FLAC Lossless', format: 'flac', quality: 'best', embedThumbnail: false },
+];
 
 const FORMATS = [
   { value: 'mp4', label: 'Video — MP4', group: 'video' },
@@ -52,88 +149,212 @@ const SPONSORBLOCK_CATS = [
   { value: 'music_offtopic', label: 'Non-Music Section' },
 ];
 
-export default function Downloader({ onAddToQueue, onNavigate, speedLimit, cookiesBrowser }) {
+const SITE_SESSIONS = [
+  { id: 'instagram', label: 'Instagram', url: 'https://www.instagram.com/accounts/login/' },
+  { id: 'youtube', label: 'YouTube', url: 'https://accounts.google.com/ServiceLogin?service=youtube' },
+  { id: 'x', label: 'X / Twitter', url: 'https://x.com/i/flow/login' },
+  { id: 'tiktok', label: 'TikTok', url: 'https://www.tiktok.com/login' },
+  { id: 'reddit', label: 'Reddit', url: 'https://www.reddit.com/login/' },
+];
+
+export default function Downloader({
+  onAddToQueue, onNavigate, downloadFolder, smartFolders = false, speedLimit,
+  cookiesBrowser, cookiesFile, onCookiesFileChange, prefillUrl, onClearPrefill,
+  recentHistory = [], allHistory = [], queueItems = [], onOpenHistory, onOpenSettings,
+}) {
+  const [mode, setMode] = useState('auto');
   const [url, setUrl] = useState('');
   const [metadata, setMetadata] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showTechErr, setShowTechErr] = useState(false);
+  const [selectedGallery, setSelectedGallery] = useState([]);
+  const [lightboxIdx, setLightboxIdx] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchText, setBatchText] = useState('');
+  const [dupConfirm, setDupConfirm] = useState(null);
+  const [sessions, setSessions] = useState({ hasFile: false, instagram: false, youtube: false, x: false, tiktok: false, reddit: false });
+
   const [format, setFormat] = useState('mp4');
-  const [quality, setQuality] = useState('best');
+  const [quality, setQuality] = useState('1080');
   const [embedThumbnail, setEmbedThumbnail] = useState(true);
+
   const [trimOpen, setTrimOpen] = useState(false);
   const [trimStart, setTrimStart] = useState('');
   const [trimEnd, setTrimEnd] = useState('');
   const [selectedVideos, setSelectedVideos] = useState([]);
   const [selectAll, setSelectAll] = useState(true);
 
-  // Advanced options
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [embedMetadata, setEmbedMetadata] = useState(true);
-  // Subtitles
   const [subsEnabled, setSubsEnabled] = useState(false);
   const [subsEmbed, setSubsEmbed] = useState(true);
   const [subsAutoGen, setSubsAutoGen] = useState(true);
   const [subsLang, setSubsLang] = useState('en');
   const [subsFormat, setSubsFormat] = useState('srt');
-  // SponsorBlock
   const [sbEnabled, setSbEnabled] = useState(false);
   const [sbAction, setSbAction] = useState('remove');
   const [sbCats, setSbCats] = useState(['sponsor', 'intro', 'outro']);
 
   const isAudio = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'opus'].includes(format);
+  const engine = metadata?.engine || 'ytdlp';
+  const isMediaEngine = engine === 'ytdlp';
+  const durationSec = Number(metadata?.duration || 0);
 
-  const fetchMetadata = useCallback(async (inputUrl) => {
-    const trimmedUrl = (inputUrl || url).trim();
+  const secsToHms = (sec) => {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  };
+  const hmsToSecs = (str) => {
+    if (!str) return null;
+    const parts = str.trim().split(':').map(Number);
+    if (parts.some(isNaN)) return null;
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    return parts[0];
+  };
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      const res = await window.electronAPI.getCookieSessions?.(cookiesFile, cookiesBrowser);
+      if (res) setSessions(res);
+    } catch {}
+  }, [cookiesFile, cookiesBrowser]);
+
+  useEffect(() => {
+    refreshSessions();
+    const onFocus = () => refreshSessions();
+    window.addEventListener('focus', onFocus);
+    const timer = setInterval(() => {
+      if (!document.hidden) refreshSessions();
+    }, 5000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      clearInterval(timer);
+    };
+  }, [refreshSessions]);
+
+  const signInSite = async (siteUrl) => {
+    const res = await window.electronAPI.openAuthWindow(siteUrl);
+    const savedPath = res?.filePath || res?.cookiesFile;
+    if (res?.success && savedPath) {
+      onCookiesFileChange?.(savedPath);
+    }
+    setTimeout(refreshSessions, 250);
+  };
+
+  const resetView = () => {
+    setUrl('');
+    setMetadata(null);
+    setError('');
+    setShowTechErr(false);
+    setDupConfirm(null);
+  };
+
+  const resolveOutputDir = useCallback((baseDir, itemEngine, itemIsAudio) => {
+    if (!baseDir || !smartFolders) return baseDir;
+    const sep = baseDir.includes('\\') ? '\\' : '/';
+    const clean = baseDir.replace(/[\\/]+$/, '');
+    if (itemEngine === 'gallery-dl') return `${clean}${sep}Images`;
+    if (itemEngine === 'spotdl' || itemIsAudio) return `${clean}${sep}Music`;
+    if (itemEngine === 'aria2c') return `${clean}${sep}Files`;
+    return `${clean}${sep}Videos`;
+  }, [smartFolders]);
+
+  const normalizeUrl = (u) => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
+
+  const findDuplicate = useCallback((targetUrl) => {
+    const norm = normalizeUrl(targetUrl);
+    if (!norm) return null;
+    const inQueue = queueItems.find(q => normalizeUrl(q.url) === norm && ['waiting', 'downloading', 'paused'].includes(q.status));
+    if (inQueue) return { source: 'queue', match: inQueue };
+    const inHist = allHistory.find(h => normalizeUrl(h.url) === norm);
+    if (inHist) return { source: 'history', match: inHist };
+    return null;
+  }, [queueItems, allHistory]);
+
+  const fetchMetadata = useCallback(async (inputUrl, opts = {}) => {
+    const trimmedUrl = (inputUrl ?? url).trim();
     if (!trimmedUrl) return;
 
     setLoading(true);
     setError('');
     setMetadata(null);
+    setDupConfirm(null);
 
     try {
-      const result = await window.electronAPI.fetchMetadata(trimmedUrl);
+      const result = await window.electronAPI.fetchMetadata(trimmedUrl, {
+        mode: opts.mode || mode,
+        cookiesBrowser: opts.cookiesBrowserOverride !== undefined ? opts.cookiesBrowserOverride : (opts.skipCookies ? 'none' : cookiesBrowser),
+        cookiesFile: opts.cookiesFileOverride !== undefined ? opts.cookiesFileOverride : (opts.skipCookies ? '' : cookiesFile),
+      });
       if (result.success) {
         setMetadata(result.data);
         if (result.data.type === 'playlist') {
           setSelectedVideos(result.data.entries.map((_, i) => i));
           setSelectAll(true);
+        } else if (result.data.type === 'gallery' && Array.isArray(result.data.items)) {
+          setSelectedGallery(result.data.items.map((_, i) => i));
         }
       } else {
         setError(result.error || 'Failed to fetch video info');
       }
-    } catch (e) {
+    } catch {
       setError('Something went wrong. Please try again.');
     } finally {
       setLoading(false);
     }
-  }, [url]);
+  }, [url, mode, cookiesBrowser, cookiesFile]);
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') fetchMetadata();
-  };
+  useEffect(() => {
+    if (prefillUrl) {
+      setUrl(prefillUrl);
+      fetchMetadata(prefillUrl);
+      if (onClearPrefill) onClearPrefill();
+    }
+  }, [prefillUrl, fetchMetadata, onClearPrefill]);
 
-  const handlePaste = async (e) => {
-    if (e && e.target) {
-      setTimeout(() => {
-        const pasted = e.target.value;
-        if (pasted && (pasted.includes('youtube.com') || pasted.includes('youtu.be') || pasted.includes('http'))) {
-          fetchMetadata(pasted);
-        }
-      }, 50);
-    } else {
-      try {
-        const text = await window.electronAPI.readClipboard();
-        if (text && text.trim().startsWith('http')) {
-          setUrl(text.trim());
-          fetchMetadata(text.trim());
-        }
-      } catch (err) {
-        console.error('Failed to read clipboard', err);
+  const handlePasteBtn = async () => {
+    try {
+      const text = await window.electronAPI.readClipboard();
+      if (text && (text.trim().startsWith('http') || text.trim().startsWith('magnet:?'))) {
+        const clean = text.trim();
+        setUrl(clean);
+        fetchMetadata(clean);
       }
+    } catch (err) {
+      console.error('Failed to read clipboard', err);
     }
   };
 
-  // Build the advanced options object
+  const handleInputPaste = (e) => {
+    const pasted = e.clipboardData?.getData('text')?.trim();
+    if (pasted && (pasted.startsWith('http') || pasted.startsWith('magnet:?'))) {
+      setTimeout(() => fetchMetadata(pasted), 20);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    const dropped = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
+    if (dropped && (dropped.trim().startsWith('http') || dropped.trim().startsWith('magnet:?'))) {
+      const clean = dropped.trim().split(/\s+/)[0];
+      setUrl(clean);
+      fetchMetadata(clean);
+    }
+  };
+
+  const applyPreset = (p) => {
+    setFormat(p.format);
+    setQuality(p.quality);
+    setEmbedThumbnail(p.embedThumbnail);
+  };
+
   const buildAdvancedOpts = () => ({
     subtitles: subsEnabled ? {
       enabled: true,
@@ -150,15 +371,28 @@ export default function Downloader({ onAddToQueue, onNavigate, speedLimit, cooki
     embedMetadata,
     speedLimit: speedLimit || null,
     cookiesBrowser: cookiesBrowser || 'none',
+    cookiesFile: cookiesFile || '',
   });
 
-  const handleAddToQueue = async () => {
+  const enqueueDownload = async (useDefaultFolder, forceDuplicate = false) => {
     if (!metadata) return;
+    const targetUrl = metadata.url || url.trim();
+    if (!forceDuplicate) {
+      const dup = findDuplicate(targetUrl);
+      if (dup) {
+        setDupConfirm({ ...dup, useDefaultFolder });
+        return;
+      }
+    }
+    setDupConfirm(null);
     const advanced = buildAdvancedOpts();
 
     if (metadata.type === 'playlist') {
-      const folder = await window.electronAPI.selectFolder();
-      if (!folder) return;
+      let folder = useDefaultFolder ? resolveOutputDir(downloadFolder, 'ytdlp', isAudio) : null;
+      if (!folder) {
+        folder = await window.electronAPI.selectFolder();
+        if (!folder) return;
+      }
 
       const videos = selectAll
         ? metadata.entries
@@ -178,12 +412,45 @@ export default function Downloader({ onAddToQueue, onNavigate, speedLimit, cooki
           ...advanced,
         });
       });
+    } else if (metadata.type === 'gallery' && Array.isArray(metadata.items) && metadata.items.length > 1 && selectedGallery.length < metadata.items.length) {
+      const folder = useDefaultFolder && downloadFolder
+        ? resolveOutputDir(downloadFolder, 'gallery-dl', false)
+        : await window.electronAPI.selectFolder();
+      if (!folder) return;
+      selectedGallery.forEach(idx => {
+        const item = metadata.items[idx];
+        if (!item?.url) return;
+        onAddToQueue({
+          engine: 'aria2c',
+          url: item.url,
+          title: `${metadata.uploader || 'Gallery'} — ${item.label}`,
+          thumbnail: item.thumbnail,
+          format: item.isVideo ? 'mp4' : 'jpg',
+          quality: null,
+          outputDir: folder,
+        });
+      });
+    } else if (useDefaultFolder && downloadFolder) {
+      onAddToQueue({
+        engine,
+        url: targetUrl,
+        title: metadata.title,
+        thumbnail: metadata.thumbnail,
+        format,
+        quality: isAudio ? null : quality,
+        outputDir: resolveOutputDir(downloadFolder, engine, isAudio),
+        embedThumbnail: format === 'mp3' ? embedThumbnail : false,
+        trimStart: trimStart || null,
+        trimEnd: trimEnd || null,
+        ...advanced,
+      });
     } else {
-      const defaultPath = `${metadata.title}.${format}`;
-      const savePath = await window.electronAPI.selectSaveFile({ defaultPath });
+      const safeTitle = (metadata.title || 'video').replace(/[<>:"/\\|?*]/g, '_');
+      const savePath = await window.electronAPI.selectSaveFile({ defaultPath: `${safeTitle}.${format}` });
       if (!savePath) return;
 
       onAddToQueue({
+        engine,
         url: metadata.url || url.trim(),
         title: metadata.title,
         thumbnail: metadata.thumbnail,
@@ -222,6 +489,59 @@ export default function Downloader({ onAddToQueue, onNavigate, speedLimit, cooki
     }
   };
 
+  const parseBatchUrls = (text) =>
+    text
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(l => l.startsWith('http://') || l.startsWith('https://') || l.startsWith('magnet:?'));
+
+  const inferBatchEngine = (link) => {
+    const low = link.toLowerCase();
+    if (mode === 'images') return 'gallery-dl';
+    if (mode === 'music' || low.includes('open.spotify.com')) return 'spotdl';
+    if (mode === 'file' || low.startsWith('magnet:?') || /\.(zip|rar|7z|iso|exe|msi|pdf|tar\.gz)(\?|$)/.test(low)) return 'aria2c';
+    if (/instagram\.com\/p\/|pixiv\.net\/|reddit\.com\/r\/.*\/gallery/.test(low)) return 'gallery-dl';
+    return 'ytdlp';
+  };
+
+  const enqueueBatch = async () => {
+    const links = parseBatchUrls(batchText);
+    if (!links.length) return;
+    let folder = downloadFolder;
+    if (!folder) {
+      folder = await window.electronAPI.selectFolder();
+      if (!folder) return;
+    }
+    const advanced = buildAdvancedOpts();
+    let queued = 0;
+    let skipped = 0;
+    for (const link of links) {
+      if (findDuplicate(link)) {
+        skipped += 1;
+        continue;
+      }
+      const eng = inferBatchEngine(link);
+      onAddToQueue({
+        engine: eng,
+        url: link,
+        title: link.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60),
+        format: eng === 'spotdl' ? 'mp3' : format,
+        quality: isAudio ? null : quality,
+        outputDir: resolveOutputDir(folder, eng, isAudio || eng === 'spotdl'),
+        embedThumbnail: format === 'mp3' ? embedThumbnail : false,
+        ...advanced,
+      });
+      queued += 1;
+    }
+    setBatchText('');
+    setBatchOpen(false);
+    if (skipped > 0 && queued === 0) {
+      setError(`Skipped ${skipped} link(s) already in your Queue or History.`);
+    } else if (onNavigate && queued > 0) {
+      onNavigate();
+    }
+  };
+
   const toggleSbCat = (cat) => {
     setSbCats(prev =>
       prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]
@@ -230,66 +550,261 @@ export default function Downloader({ onAddToQueue, onNavigate, speedLimit, cooki
 
   return (
     <div>
-      <h1 className="page-title">Download a Video</h1>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Download</h1>
+          <p className="page-subtitle">{MODES.find(m => m.id === mode)?.hint}</p>
+        </div>
+      </div>
 
-      {/* URL Input */}
-      <div className={`url-input-wrapper ${loading ? 'loading' : ''}`}>
+      {/* Mode Sections (Motion Primitives spring switcher) */}
+      <div className="mode-bar">
+        {MODES.map(m => {
+          const Icon = m.icon;
+          const active = mode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMode(m.id)}
+              className={`mode-btn ${active ? 'active' : ''}`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="downloader-mode-pill"
+                  className="mode-active-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                />
+              )}
+              <Icon size={14} /> {m.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* URL Input wrapped in libraries.dev/beam BorderBeam */}
+      <BorderBeam colorVariant="ice" size="md" active={true} duration={loading ? 1.4 : 4.2} borderRadius={14}>
+      <div
+        className={`url-bar ${dragOver ? 'drag-over' : ''} ${loading ? 'is-fetching' : ''}`}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDrop}
+      >
+        <Link2 size={17} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
         <input
           id="url-input"
-          className="url-input"
+          className="url-bar-input"
           type="text"
           value={url}
           onChange={e => setUrl(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder="Paste a video URL here..."
+          onKeyDown={e => e.key === 'Enter' && fetchMetadata()}
+          onPaste={handleInputPaste}
+          placeholder={MODES.find(m => m.id === mode)?.placeholder}
           spellCheck={false}
           autoFocus
         />
-        <span className="url-input-icon">
-          {loading ? (
-            <div className="spinner">
-              <Link size={20} style={{ animation: 'spin 1.5s linear infinite' }} />
-            </div>
-          ) : (
-            <button className="btn-icon" onClick={() => handlePaste()} title="Paste Link from Clipboard" style={{ padding: 4 }}>
-              <ClipboardPaste size={20} />
-            </button>
-          )}
-        </span>
+        {(url || metadata || error) && (
+          <button
+            className="btn-icon"
+            onClick={resetView}
+            title="Clear link & output"
+            type="button"
+          >
+            <X size={15} />
+          </button>
+        )}
+        <button className="btn-icon" onClick={handlePasteBtn} title="Paste & Go" type="button">
+          <ClipboardPaste size={16} />
+        </button>
+        <button
+          className={`btn-icon ${batchOpen ? 'active' : ''}`}
+          onClick={() => setBatchOpen(v => !v)}
+          title="Batch URL List"
+          type="button"
+        >
+          <ListPlus size={16} />
+        </button>
+        <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => fetchMetadata()}
+            disabled={loading || !url.trim()}
+            type="button"
+          >
+            {loading ? 'Fetching...' : 'Fetch'}
+          </button>
       </div>
+      </BorderBeam>
 
-      {/* Error */}
-      {error && (
-        <div className="error-message">
-          <AlertCircle size={18} className="text-error" />
-          <span>{error}</span>
+      {batchOpen && (
+        <div className="surface" style={{ marginTop: 12, padding: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Batch URLs</div>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {parseBatchUrls(batchText).length} valid link(s)
+            </span>
+          </div>
+          <textarea
+            className="form-input"
+            rows={4}
+            value={batchText}
+            onChange={e => setBatchText(e.target.value)}
+            placeholder={'Paste multiple links, one per line:\nhttps://www.youtube.com/watch?v=...\nhttps://www.instagram.com/p/...'}
+            spellCheck={false}
+            style={{ resize: 'vertical', fontFamily: 'inherit', marginBottom: 10 }}
+          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Duplicates already in Queue or History are skipped automatically.
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBatchOpen(false)}>Close</button>
+              <button
+                type="button"
+                className="btn btn-accent btn-sm"
+                disabled={parseBatchUrls(batchText).length === 0}
+                onClick={enqueueBatch}
+              >
+                <Download size={14} /> Queue All ({parseBatchUrls(batchText).length})
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Video Preview */}
-      <VideoPreview metadata={metadata} loading={loading} />
+      {/* Mode-aware Quick Presets */}
+      {(!metadata || metadata.type !== 'gallery') && (mode === 'auto' || mode === 'video' || mode === 'music') && (
+      <div className="preset-strip">
+        {(mode === 'music' ? MUSIC_PRESETS : PRESETS).map(p => {
+          const isActive = format === p.format && quality === p.quality && (p.format !== 'mp3' || embedThumbnail === p.embedThumbnail);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className={`preset-chip ${isActive ? 'active' : ''}`}
+              onClick={() => applyPreset(p)}
+            >
+              <Sparkles size={11} />
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+      )}
 
-      {/* Playlist selector */}
+      {error && (() => {
+        const errInfo = humanizeError(error);
+        return (
+          <motion.div
+            className="friendly-error"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 10, flex: 1, minWidth: 240 }}>
+                <AlertCircle size={18} style={{ color: 'var(--error)', flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' }}>{errInfo.title}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>{errInfo.desc}</div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {errInfo.needsLogin && (
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm"
+                    onClick={async () => {
+                      const res = await window.electronAPI.openAuthWindow(url);
+                      const savedPath = res?.filePath || res?.cookiesFile;
+                      if (res?.success && savedPath) {
+                        onCookiesFileChange?.(savedPath);
+                        setTimeout(refreshSessions, 250);
+                        fetchMetadata(url, { cookiesFileOverride: savedPath, cookiesBrowserOverride: 'none' });
+                      }
+                    }}
+                  >
+                    <LogIn size={13} /> Sign in to Site
+                  </button>
+                )}
+                {errInfo.canSkipCookies && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => fetchMetadata(url, { skipCookies: true })}
+                  >
+                    Try Without Login
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowTechErr(!showTechErr)}
+                >
+                  {showTechErr ? 'Hide details' : 'Details'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => { setError(''); setShowTechErr(false); }}
+                  title="Dismiss error"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            {showTechErr && (
+              <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: 'var(--bg-base)', fontSize: 11.5, color: 'var(--text-muted)', wordBreak: 'break-word' }}>
+                {errInfo.raw}
+              </div>
+            )}
+          </motion.div>
+        );
+      })()}
+
+      <AnimatePresence mode="wait">
+        {(loading || (metadata && metadata.type !== 'gallery')) && (
+          <motion.div
+            key={loading ? 'loading' : metadata?.url || 'preview'}
+            initial={{ opacity: 0, y: 10, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <VideoPreview metadata={metadata} loading={loading} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AppleCarousel
+        title={metadata?.type === 'gallery' ? metadata.title : ''}
+        uploader={metadata?.type === 'gallery' ? metadata.uploader : ''}
+        items={metadata?.type === 'gallery' ? metadata.items : []}
+        selectedIndices={selectedGallery}
+        onToggle={(i) => setSelectedGallery(prev => prev.includes(i) ? prev.filter(x => x !== i) : [...prev, i])}
+        onToggleAll={() => setSelectedGallery(
+          selectedGallery.length === (metadata?.items?.length || 0) ? [] : metadata.items.map((_, i) => i)
+        )}
+      />
+
       {metadata?.type === 'playlist' && (
-        <div className="card mb-lg">
-          <div className="flex-between mb-md">
-            <span className="card-title" style={{ margin: 0 }}>Select Videos</span>
-            <label className="checkbox-wrapper">
+        <div className="surface surface-padded" style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <span className="section-label" style={{ marginBottom: 0 }}>Playlist Videos</span>
+            <label className="checkbox-row">
               <input type="checkbox" checked={selectAll} onChange={handleSelectAll} />
               Select All ({metadata.entries.length})
             </label>
           </div>
-          <div className="playlist-selector">
+          <div className="playlist-list">
             {metadata.entries.map((video, i) => (
-              <label key={i} className="playlist-item">
+              <label key={i} className="playlist-row">
                 <input
                   type="checkbox"
                   checked={selectedVideos.includes(i)}
                   onChange={() => toggleVideoSelection(i)}
                 />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {i + 1}. {video.title}
+                  <span className="tabular" style={{ color: 'var(--text-muted)', marginRight: 6 }}>{i + 1}.</span>
+                  {video.title}
                 </span>
               </label>
             ))}
@@ -297,211 +812,184 @@ export default function Downloader({ onAddToQueue, onNavigate, speedLimit, cooki
         </div>
       )}
 
-      {/* Format & Quality */}
       {metadata && (
         <>
-          <div className="form-row mb-md">
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label">Format</label>
-              <select
-                id="format-select"
-                className="form-select"
-                value={format}
-                onChange={e => setFormat(e.target.value)}
-              >
-                <optgroup label="Video">
-                  {FORMATS.filter(f => f.group === 'video').map(f => (
-                    <option key={f.value} value={f.value}>{f.label}</option>
-                  ))}
-                </optgroup>
-                <optgroup label="Audio">
-                  {FORMATS.filter(f => f.group === 'audio').map(f => (
-                    <option key={f.value} value={f.value}>{f.label}</option>
-                  ))}
-                </optgroup>
-              </select>
+          {(engine === 'ytdlp' || engine === 'spotdl') && (
+          <div className="surface surface-padded" style={{ marginBottom: 12 }}>
+            <div className="form-grid">
+              <div className="form-field">
+                <label className="form-label">Format</label>
+                <RadixSelect
+                  value={format}
+                  onValueChange={setFormat}
+                  groups={[
+                    { label: 'Video', items: FORMATS.filter(f => f.group === 'video') },
+                    { label: 'Audio', items: FORMATS.filter(f => f.group === 'audio') },
+                  ]}
+                />
+              </div>
+              {!isAudio && (
+                <div className="form-field">
+                  <label className="form-label">Quality</label>
+                  <RadixSelect
+                    value={quality}
+                    onValueChange={setQuality}
+                    options={QUALITIES}
+                  />
+                </div>
+              )}
             </div>
-            {!isAudio && (
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">Quality</label>
-                <select
-                  id="quality-select"
-                  className="form-select"
-                  value={quality}
-                  onChange={e => setQuality(e.target.value)}
-                >
-                  {QUALITIES.map(q => (
-                    <option key={q.value} value={q.value}>{q.label}</option>
-                  ))}
-                </select>
+
+            {format === 'mp3' && (
+              <label className="checkbox-row" style={{ marginTop: 12 }}>
+                <input type="checkbox" checked={embedThumbnail} onChange={e => setEmbedThumbnail(e.target.checked)} />
+                Embed thumbnail as album art
+              </label>
+            )}
+          </div>
+
+          )}
+
+          {/* Trim Drawer (Video/Audio only) */}
+          {engine === 'ytdlp' && (
+          <div className="drawer">
+            <button className="drawer-trigger" type="button" onClick={() => setTrimOpen(!trimOpen)}>
+              <div className="drawer-trigger-left">
+                <Scissors size={15} />
+                <span>Trim / Clip</span>
+              </div>
+              <ChevronDown size={15} style={{ transform: trimOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.16s' }} />
+            </button>
+            {trimOpen && (
+              <div className="drawer-body">
+                {durationSec > 0 && (
+                  <div style={{ marginBottom: 12 }}>
+                    <Slider.Root
+                      className="rx-slider-root"
+                      min={0}
+                      max={durationSec}
+                      step={1}
+                      value={[
+                        hmsToSecs(trimStart) ?? 0,
+                        hmsToSecs(trimEnd) ?? durationSec,
+                      ]}
+                      onValueChange={([s, e]) => {
+                        setTrimStart(s > 0 ? secsToHms(s) : '');
+                        setTrimEnd(e < durationSec ? secsToHms(e) : '');
+                      }}
+                    >
+                      <Slider.Track className="rx-slider-track">
+                        <Slider.Range className="rx-slider-range" />
+                      </Slider.Track>
+                      <Slider.Thumb className="rx-slider-thumb" aria-label="Trim start" />
+                      <Slider.Thumb className="rx-slider-thumb" aria-label="Trim end" />
+                    </Slider.Root>
+                  </div>
+                )}
+                <div className="form-grid">
+                  <div className="form-field">
+                    <label className="form-label">Start Time</label>
+                    <input className="form-input tabular" type="text" value={trimStart} onChange={e => setTrimStart(e.target.value)} placeholder="00:00:00" />
+                  </div>
+                  <div className="form-field">
+                    <label className="form-label">End Time</label>
+                    <input className="form-input tabular" type="text" value={trimEnd} onChange={e => setTrimEnd(e.target.value)} placeholder="00:05:30" />
+                  </div>
+                </div>
               </div>
             )}
           </div>
 
-          {/* Embed thumbnail for MP3 */}
-          {format === 'mp3' && (
-            <label className="checkbox-wrapper mb-md">
-              <input
-                type="checkbox"
-                checked={embedThumbnail}
-                onChange={e => setEmbedThumbnail(e.target.checked)}
-              />
-              Embed thumbnail as album art
-            </label>
           )}
 
-          {/* Trim Section */}
-          <div className={`collapsible ${trimOpen ? 'open' : ''}`}>
-            <button className="collapsible-header" onClick={() => setTrimOpen(!trimOpen)}>
-              <div className="collapsible-icon">
-                <Scissors size={18} />
-                <span>Trim / Clip</span>
-              </div>
-              <ChevronDown size={18} className="collapsible-chevron" />
-            </button>
-            <div className="collapsible-content">
-              <div className="collapsible-inner">
-                <div className="form-row">
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Start Time</label>
-                    <input
-                      className="form-input"
-                      type="text"
-                      value={trimStart}
-                      onChange={e => setTrimStart(e.target.value)}
-                      placeholder="00:00:00"
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">End Time</label>
-                    <input
-                      className="form-input"
-                      type="text"
-                      value={trimEnd}
-                      onChange={e => setTrimEnd(e.target.value)}
-                      placeholder="00:05:30"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ============================================
-              Advanced Options
-              ============================================ */}
-          <div className={`collapsible ${advancedOpen ? 'open' : ''}`}>
-            <button className="collapsible-header" onClick={() => setAdvancedOpen(!advancedOpen)}>
-              <div className="collapsible-icon">
-                <Settings2 size={18} />
+          {/* Advanced Drawer (Video/Audio only) */}
+          {engine === 'ytdlp' && (
+          <div className="drawer">
+            <button className="drawer-trigger" type="button" onClick={() => setAdvancedOpen(!advancedOpen)}>
+              <div className="drawer-trigger-left">
+                <Settings2 size={15} />
                 <span>Advanced Options</span>
               </div>
-              <ChevronDown size={18} className="collapsible-chevron" />
+              <ChevronDown size={15} style={{ transform: advancedOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.16s' }} />
             </button>
-            <div className="collapsible-content">
-              <div className="collapsible-inner">
-
-                {/* --- Embed Metadata --- */}
-                <div className="adv-section">
-                  <label className="adv-toggle">
-                    <div className="adv-toggle-info">
-                      <Tag size={16} />
-                      <span className="adv-toggle-label">Embed Metadata</span>
-                    </div>
-                    <button
-                      className={`switch ${embedMetadata ? 'active' : ''}`}
-                      onClick={() => setEmbedMetadata(!embedMetadata)}
-                      type="button"
-                    >
-                      <div className="switch-knob" />
-                    </button>
-                  </label>
-                  <div className="adv-hint">
-                    Adds title, artist, album art into the file — shows up in file explorer, VLC, and music players.
+            {advancedOpen && (
+              <div className="drawer-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 550 }}>Embed Metadata</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Writes title and artist tags into the file</div>
                   </div>
+                  <button className={`switch ${embedMetadata ? 'active' : ''}`} onClick={() => setEmbedMetadata(!embedMetadata)} type="button">
+                    <div className="switch-knob" />
+                  </button>
                 </div>
 
-                {/* --- Subtitles --- */}
-                <div className="adv-section">
-                  <label className="adv-toggle">
-                    <div className="adv-toggle-info">
-                      <Subtitles size={16} />
-                      <span className="adv-toggle-label">Subtitles</span>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 550 }}>Subtitles</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Download or embed captions</div>
                     </div>
-                    <button
-                      className={`switch ${subsEnabled ? 'active' : ''}`}
-                      onClick={() => setSubsEnabled(!subsEnabled)}
-                      type="button"
-                    >
+                    <button className={`switch ${subsEnabled ? 'active' : ''}`} onClick={() => setSubsEnabled(!subsEnabled)} type="button">
                       <div className="switch-knob" />
                     </button>
-                  </label>
+                  </div>
                   {subsEnabled && (
-                    <div className="adv-sub-options">
-                      <div className="form-row">
-                        <div className="form-group" style={{ marginBottom: 0 }}>
+                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div className="form-grid">
+                        <div className="form-field">
                           <label className="form-label">Language</label>
                           <select className="form-select" value={subsLang} onChange={e => setSubsLang(e.target.value)}>
-                            {SUB_LANGUAGES.map(l => (
-                              <option key={l.value} value={l.value}>{l.label}</option>
-                            ))}
+                            {SUB_LANGUAGES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
                           </select>
                         </div>
-                        <div className="form-group" style={{ marginBottom: 0 }}>
+                        <div className="form-field">
                           <label className="form-label">Format</label>
                           <select className="form-select" value={subsFormat} onChange={e => setSubsFormat(e.target.value)}>
-                            {SUB_FORMATS.map(f => (
-                              <option key={f.value} value={f.value}>{f.label}</option>
-                            ))}
+                            {SUB_FORMATS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
                           </select>
                         </div>
                       </div>
-                      <div className="adv-checkboxes">
-                        <label className="checkbox-wrapper">
+                      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+                        <label className="checkbox-row">
                           <input type="checkbox" checked={subsEmbed} onChange={e => setSubsEmbed(e.target.checked)} />
-                          Embed into video file
+                          Embed into video
                         </label>
-                        <label className="checkbox-wrapper">
+                        <label className="checkbox-row">
                           <input type="checkbox" checked={subsAutoGen} onChange={e => setSubsAutoGen(e.target.checked)} />
-                          Include auto-generated subtitles
+                          Include auto-generated
                         </label>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* --- SponsorBlock --- */}
-                <div className="adv-section" style={{ borderBottom: 'none' }}>
-                  <label className="adv-toggle">
-                    <div className="adv-toggle-info">
-                      <ShieldOff size={16} />
-                      <span className="adv-toggle-label">SponsorBlock</span>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 550 }}>SponsorBlock</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Skip or mark sponsor segments</div>
                     </div>
-                    <button
-                      className={`switch ${sbEnabled ? 'active' : ''}`}
-                      onClick={() => setSbEnabled(!sbEnabled)}
-                      type="button"
-                    >
+                    <button className={`switch ${sbEnabled ? 'active' : ''}`} onClick={() => setSbEnabled(!sbEnabled)} type="button">
                       <div className="switch-knob" />
                     </button>
-                  </label>
+                  </div>
                   {sbEnabled && (
-                    <div className="adv-sub-options">
-                      <div className="form-group" style={{ marginBottom: 12 }}>
+                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div className="form-field">
                         <label className="form-label">Action</label>
                         <select className="form-select" value={sbAction} onChange={e => setSbAction(e.target.value)}>
                           <option value="remove">Remove from video</option>
                           <option value="mark">Mark as chapters</option>
                         </select>
                       </div>
-                      <label className="form-label">Categories</label>
-                      <div className="adv-chip-grid">
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {SPONSORBLOCK_CATS.map(cat => (
                           <button
                             key={cat.value}
-                            className={`adv-chip ${sbCats.includes(cat.value) ? 'active' : ''}`}
-                            onClick={() => toggleSbCat(cat.value)}
                             type="button"
+                            className={`preset-chip ${sbCats.includes(cat.value) ? 'active' : ''}`}
+                            onClick={() => toggleSbCat(cat.value)}
                           >
                             {cat.label}
                           </button>
@@ -510,37 +998,175 @@ export default function Downloader({ onAddToQueue, onNavigate, speedLimit, cooki
                     </div>
                   )}
                 </div>
-
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Action Buttons */}
-          <div className="action-bar">
-            <button
-              id="add-to-queue-btn"
-              className="btn btn-accent btn-lg"
-              onClick={handleAddToQueue}
-              disabled={!metadata}
-            >
-              <Download size={18} />
-              {metadata?.type === 'playlist'
-                ? `Save ${selectAll ? metadata.entries.length : selectedVideos.length} Videos`
-                : 'Save Video As...'}
+          )}
+
+          {dupConfirm && (
+            <div className="dup-banner">
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>
+                  Already {dupConfirm.source === 'queue' ? 'in your Queue' : 'downloaded in History'}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {dupConfirm.match?.title || dupConfirm.match?.url}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                {dupConfirm.match?.filePath && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => window.electronAPI.showItemInFolder(dupConfirm.match.filePath)}
+                  >
+                    <Folder size={13} /> Show File
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={() => enqueueDownload(dupConfirm.useDefaultFolder, true)}
+                >
+                  Download Again
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDupConfirm(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 16 }}>
+            <button className="btn btn-ghost btn-sm" onClick={() => { setMetadata(null); setDupConfirm(null); }} type="button">
+              <X size={14} /> Close Output
             </button>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button className="btn btn-secondary btn-lg" onClick={() => enqueueDownload(false)} type="button">
+              <FolderDown size={16} />
+              {metadata?.type === 'playlist' ? 'Choose Folder...' : 'Save As...'}
+            </button>
+              <button id="add-to-queue-btn" className="btn btn-accent btn-lg btn-download-anim" onClick={() => enqueueDownload(true)} type="button">
+                  <Download size={16} />
+                  {metadata?.type === 'playlist'
+                    ? `Quick Download (${selectAll ? metadata.entries.length : selectedVideos.length})`
+                    : 'Quick Download'}
+                </button>
+            </div>
           </div>
         </>
       )}
 
-      {/* Empty state when no URL */}
       {!metadata && !loading && !error && (
-        <div className="empty-state">
-          <div className="empty-icon"><Film size={32} /></div>
-          <div className="empty-title">Paste a video URL to get started</div>
-          <div className="empty-state-sub" style={{ maxWidth: 340, lineHeight: 1.6 }}>
-            Supports YouTube, Instagram, TikTok, Twitter/X, Vimeo, SoundCloud & 1000+ more sites
+        <>
+        <div className="surface" style={{ padding: '14px 16px', marginTop: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 10, flexWrap: 'wrap' }}>
+            <span className="section-label" style={{ marginBottom: 0 }}>Site Sessions</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {cookiesBrowser && cookiesBrowser !== 'none' && (() => {
+                const b = sessions.browser;
+                if (b?.locked) {
+                  return (
+                    <span className="pill pill-warning" title="Close this browser or use Sign in below so Rivulet can read cookies">
+                      {cookiesBrowser}: Locked (close browser or Sign in)
+                    </span>
+                  );
+                }
+                if (b?.readable) {
+                  return (
+                    <span className="pill pill-success" title="Browser cookie database is readable">
+                      Browser: {cookiesBrowser} (Active)
+                    </span>
+                  );
+                }
+                if (b && !b.installed) {
+                  return (
+                    <span className="pill pill-error" title="Could not find this browser's profile">
+                      Browser: {cookiesBrowser} (Not found)
+                    </span>
+                  );
+                }
+                return <span className="pill">Browser: {cookiesBrowser}</span>;
+              })()}
+              {smartFolders && (
+                <span className="pill pill-accent" title="Smart output subfolders enabled">Smart Folders On</span>
+              )}
+              <button type="button" className="btn btn-ghost btn-sm" onClick={refreshSessions} title="Re-check active logins">
+                Refresh
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenSettings}>
+                Cookie Settings
+              </button>
+            </div>
+          </div>
+          <div className="session-strip">
+            {SITE_SESSIONS.map(site => {
+              const active = Boolean(sessions[site.id]);
+              const viaBrowser = !active && cookiesBrowser && cookiesBrowser !== 'none' && sessions.browser?.readable;
+              return (
+                <button
+                  key={site.id}
+                  type="button"
+                  className={`session-pill ${active || viaBrowser ? 'active' : ''}`}
+                  onClick={() => signInSite(site.url)}
+                  title={
+                    active
+                      ? `${site.label} session saved in Rivulet — click to refresh`
+                      : viaBrowser
+                        ? `Using ${cookiesBrowser} cookies (click to save a direct Rivulet sign-in)`
+                        : `Sign in to ${site.label}`
+                  }
+                >
+                  <span className="session-dot" />
+                  <span>{site.label}</span>
+                  <span style={{ fontSize: 11, opacity: 0.75 }}>
+                    {active ? 'Signed in' : viaBrowser ? `Via ${cookiesBrowser}` : 'Sign in'}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {recentHistory.length > 0 && (
+          <div style={{ marginTop: 22 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span className="section-label" style={{ marginBottom: 0 }}>Recent Downloads</span>
+              <button className="btn btn-ghost btn-sm" onClick={onOpenHistory} type="button">
+                View all <ArrowUpRight size={13} />
+              </button>
+            </div>
+            <div className="list-stack">
+              {recentHistory.map((item, idx) => (
+                <div key={item.id || idx} className="list-row" style={{ padding: '9px 12px' }}>
+                  {item.thumbnail ? (
+                    <img className="list-thumb" style={{ width: 64, height: 36 }} src={item.thumbnail} alt="" onError={e => { e.target.style.display = 'none'; }} />
+                  ) : (
+                    <div className="list-thumb" style={{ width: 64, height: 36 }}><Film size={15} /></div>
+                  )}
+                  <div className="list-body">
+                    <div
+                      className={`list-title ${item.filePath ? 'clickable' : ''}`}
+                      onClick={() => item.filePath && window.electronAPI.openPath(item.filePath)}
+                    >
+                      {item.title || 'Untitled'}
+                    </div>
+                  </div>
+                  <div className="list-actions">
+                    {item.format && <span className="pill">{item.format.toUpperCase()}</span>}
+                    {item.filePath && (
+                      <button className="btn-icon" onClick={() => window.electronAPI.showItemInFolder(item.filePath)} title="Show in Folder" type="button">
+                        <Folder size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        </>
       )}
     </div>
   );

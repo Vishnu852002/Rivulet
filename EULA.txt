@@ -1,0 +1,37 @@
+RIVULET v2.0 — TERMS OF USE & END-USER LICENSE AGREEMENT
+============================================================
+
+By clicking "I Agree" and installing Rivulet, you agree to the following
+actual legal terms (plus a quick check to see if anyone reads these):
+
+1. OPEN-SOURCE LICENSE (MIT)
+   Rivulet is free, open-source software licensed under the MIT License
+   (Copyright (c) 2026 vishnuvee.com). It is provided "AS IS", without
+   warranty of any kind, express or implied. If something breaks, the
+   author is not liable for lost files, missed deadlines, or bad hair days.
+
+2. YOUR RESPONSIBILITY (COPYRIGHT & PLATFORM RULES)
+   Rivulet is a local utility tool. You are 100% responsible for the URLs
+   you paste, the files you convert, and complying with copyright laws and
+   the Terms of Service of any website you access. Only download content
+   you own, have permission to save, or are legally allowed to archive.
+
+3. PRIVACY & LOCAL-ONLY PROCESSING
+   Rivulet has zero telemetry, zero analytics, and zero cloud accounts.
+   Your download history, queue, cookies, and converted files stay on your
+   own PC. Network requests go only to the URLs you enter (and GitHub
+   when checking for app or engine updates).
+
+4. THE "47 GB OF 4K CAT VIDEOS" CLAUSE
+   If you fill your entire SSD downloading 4K playlists, lossless albums,
+   or "just one more" gallery at 2 AM, Rivulet accepts zero responsibility
+   for your storage crisis.
+
+5. THE "DID YOU ACTUALLY READ THIS?" CHECK
+   If you are reading this sentence instead of blindly mashing "I Agree"
+   at 200 WPM, congrats — you officially have more patience than 99% of
+   Windows users. Carry on, legend.
+
+6. THIRD-PARTY ENGINES
+   Rivulet bundles open-source tools (yt-dlp, gallery-dl, FFmpeg, aria2,
+   and spotDL), each governed by its own open-source license.

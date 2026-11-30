@@ -1,62 +1,63 @@
 import React from 'react';
-import { Trash2, ClipboardList, Download, Clock, CheckCircle } from 'lucide-react';
+import { Trash2, ClipboardList } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import QueueItem from '../components/QueueItem';
 
-export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onStartQueue, onPause, onResume, speedUnit }) {
-  const hasWaiting = queue.some(i => i.status === 'waiting');
+export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onPause, onResume, onRetry, speedUnit }) {
   const hasCompleted = queue.some(i => i.status === 'done' || i.status === 'failed');
   const downloading = queue.filter(i => i.status === 'downloading').length;
-  const waiting = queue.filter(i => i.status === 'waiting').length;
   const paused = queue.filter(i => i.status === 'paused').length;
+  const waiting = queue.filter(i => i.status === 'waiting').length;
   const done = queue.filter(i => i.status === 'done').length;
 
   return (
     <div>
-      <div className="flex-between mb-lg">
-        <h1 className="page-title" style={{ marginBottom: 0 }}>Download Queue</h1>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {hasCompleted && (
-            <button className="btn btn-secondary btn-sm" onClick={onClearCompleted}>
-              <Trash2 size={16} /> Clear Completed
-            </button>
-          )}
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Queue</h1>
+          <p className="page-subtitle">
+            {queue.length === 0
+              ? 'No active or queued downloads'
+              : `${downloading} active · ${waiting} waiting · ${paused} paused · ${done} done`}
+          </p>
         </div>
+        {hasCompleted && (
+          <button className="btn btn-secondary btn-sm" onClick={onClearCompleted}>
+            <Trash2 size={14} /> Clear Completed
+          </button>
+        )}
       </div>
 
-      {/* Stats bar */}
-      {queue.length > 0 && (
-        <div style={{
-          display: 'flex',
-          gap: 24,
-          marginBottom: 20,
-          fontSize: 13,
-          color: 'var(--text-secondary)',
-        }}>
-          {downloading > 0 && <span style={{ color: 'var(--accent-light)', display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14} /> {downloading} downloading</span>}
-          {paused > 0 && <span style={{ color: 'var(--warning)', display: 'flex', alignItems: 'center', gap: 6 }}><Clock size={14} /> {paused} paused</span>}
-          {waiting > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Clock size={14} /> {waiting} waiting</span>}
-          {done > 0 && <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle size={14} /> {done} completed</span>}
-        </div>
-      )}
-
-      {/* Queue items */}
       {queue.length > 0 ? (
-        queue.map(item => (
-          <QueueItem
-            key={item.queueId}
-            item={item}
-            onCancel={onCancel}
-            onRemove={onRemove}
-            onPause={onPause}
-            onResume={onResume}
-            speedUnit={speedUnit}
-          />
-        ))
+        <div className="list-stack">
+          <AnimatePresence initial={false}>
+            {queue.map(item => (
+              <motion.div
+                key={item.queueId}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: 18 }}
+                transition={{ duration: 0.2 }}
+              >
+                <QueueItem
+                  item={item}
+                  onCancel={onCancel}
+                  onRemove={onRemove}
+                  onPause={onPause}
+                  onResume={onResume}
+                  onRetry={onRetry}
+                  speedUnit={speedUnit}
+                />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>
       ) : (
-        <div className="empty-state">
-          <div className="empty-icon"><ClipboardList size={32} /></div>
+        <div className="empty-dropzone">
+          <ClipboardList size={24} style={{ color: 'var(--text-muted)', marginBottom: 10 }} />
           <div className="empty-title">Your queue is empty</div>
-          <div className="empty-state-sub">Go to the Downloader tab and add some videos!</div>
+          <div className="empty-sub">Paste a link in the Download tab to queue videos or audio.</div>
         </div>
       )}
     </div>

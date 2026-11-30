@@ -1,0 +1,197 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { enable as enableAutostart, disable as disableAutostart, isEnabled as isAutostartEnabled } from '@tauri-apps/plugin-autostart';
+import { isPermissionGranted, requestPermission, sendNotification as sendOsNotification } from '@tauri-apps/plugin-notification';
+import { check as checkUpdater } from '@tauri-apps/plugin-updater';
+import { relaunch } from '@tauri-apps/plugin-process';
+import { PDFDocument } from 'pdf-lib';
+
+export function isTauri() {
+  return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
+}
+
+export function createTauriBridge() {
+  return {
+    fetchMetadata: (url, options) => invoke('fetch_metadata', { url, options }),
+    startDownload: (options) => invoke('start_download', { options }),
+    cancelDownload: (id) => invoke('cancel_download', { id }),
+    onDownloadProgress: (cb) => {
+      let unlisten = () => {};
+      listen('ytdlp:download-progress', (e) => cb(e.payload)).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+    onDownloadComplete: (cb) => {
+      let unlisten = () => {};
+      listen('ytdlp:download-complete', (e) => cb(e.payload)).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+    onDownloadError: (cb) => {
+      let unlisten = () => {};
+      listen('ytdlp:download-error', (e) => cb(e.payload)).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+
+    getEngineStatus: () => invoke('get_engine_status'),
+    getYtdlpVersion: () => invoke('get_ytdlp_version'),
+    checkForUpdate: () => invoke('check_ytdlp_update'),
+    performUpdate: (downloadUrl) => invoke('perform_ytdlp_update', { downloadUrl }),
+    getGalleryDlVersion: () => invoke('get_gallerydl_version'),
+    checkGalleryDlUpdate: () => invoke('check_gallerydl_update'),
+    performGalleryDlUpdate: (downloadUrl) => invoke('perform_gallerydl_update', { downloadUrl }),
+
+    openAuthWindow: (url) => invoke('open_auth_window', { url: url || '' }),
+
+    selectMediaFile: () => invoke('select_media_file'),
+    runStudioTask: (options) => invoke('run_studio_task', { options }),
+    cancelStudioTask: () => invoke('cancel_studio_task'),
+    onStudioProgress: (cb) => {
+      let unlisten = () => {};
+      listen('studio:progress', (e) => cb(e.payload)).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+
+    selectMultipleFiles: () => invoke('select_multiple_files'),
+    convertImage: (options) => invoke('convert_image', { options }),
+    runOcr: (imagePath) => invoke('run_ocr', { imagePath }),
+    scrubExif: (inputPath, outputDir) => invoke('scrub_exif', { inputPath, outputDir: outputDir || null }),
+    getContextMenuStatus: () => invoke('get_context_menu_status'),
+    setContextMenu: (enabled) => invoke('set_context_menu', { enabled }),
+    getLaunchFile: () => invoke('get_launch_file'),
+    imagesToPdf: async (paths, outputDir) => {
+      try {
+        const pdfDoc = await PDFDocument.create();
+        for (const p of paths) {
+          const bytes = new Uint8Array(await invoke('read_file_bytes', { path: p }));
+          const lower = p.toLowerCase();
+          const img = lower.endsWith('.png') ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
+          const page = pdfDoc.addPage([img.width, img.height]);
+          page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+        }
+        const dir = outputDir || (await invoke('get_downloads_dir'));
+        const outPath = `${dir}\\images_${Date.now()}.pdf`;
+        const outBytes = Array.from(await pdfDoc.save());
+        await invoke('write_file_bytes', { path: outPath, bytes: outBytes });
+        return { success: true, filePath: outPath };
+      } catch (e) {
+        return { success: false, error: e.message || String(e) };
+      }
+    },
+    mergePdfs: async (paths, outputDir) => {
+      try {
+        const merged = await PDFDocument.create();
+        for (const p of paths) {
+          const bytes = new Uint8Array(await invoke('read_file_bytes', { path: p }));
+          const doc = await PDFDocument.load(bytes);
+          const pages = await merged.copyPages(doc, doc.getPageIndices());
+          pages.forEach(pg => merged.addPage(pg));
+        }
+        const dir = outputDir || (await invoke('get_downloads_dir'));
+        const outPath = `${dir}\\merged_${Date.now()}.pdf`;
+        const outBytes = Array.from(await merged.save());
+        await invoke('write_file_bytes', { path: outPath, bytes: outBytes });
+        return { success: true, filePath: outPath };
+      } catch (e) {
+        return { success: false, error: e.message || String(e) };
+      }
+    },
+    webpageToPdf: (url, outputDir) => invoke('webpage_to_pdf', { url, outputDir: outputDir || null }),
+
+    getAppVersion: () => invoke('get_app_version'),
+    setTrayEnabled: (enabled) => invoke('set_tray_enabled', { enabled }),
+    getAutostartEnabled: async () => {
+      try {
+        return await isAutostartEnabled();
+      } catch {
+        return false;
+      }
+    },
+    setAutostartEnabled: async (enabled) => {
+      try {
+        if (enabled) await enableAutostart();
+        else await disableAutostart();
+        return await isAutostartEnabled();
+      } catch {
+        return false;
+      }
+    },
+    sendNotification: async (title, body) => {
+      try {
+        let granted = await isPermissionGranted();
+        if (!granted) {
+          const perm = await requestPermission();
+          granted = perm === 'granted';
+        }
+        if (granted) sendOsNotification({ title, body });
+      } catch { /* ignore notification errors */ }
+    },
+    checkAppUpdate: async () => {
+      try {
+        const update = await checkUpdater();
+        if (update?.available) {
+          return {
+            success: true,
+            available: true,
+            version: update.version,
+            notes: update.body || '',
+          };
+        }
+        return { success: true, available: false };
+      } catch (e) {
+        return { success: false, available: false, error: e?.message || String(e) };
+      }
+    },
+    installAppUpdate: async () => {
+      try {
+        const update = await checkUpdater();
+        if (!update?.available) return { success: false, error: 'Already on the latest version' };
+        await update.downloadAndInstall();
+        await relaunch();
+        return { success: true };
+      } catch (e) {
+        return { success: false, error: e?.message || String(e) };
+      }
+    },
+    setClipboardWatcher: (enabled) => invoke('set_clipboard_watcher', { enabled }),
+    onClipboardUrl: (cb) => {
+      let unlisten = () => {};
+      listen('clipboard:url', (e) => cb(e.payload)).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+    onAppOpenFile: (cb) => {
+      let unlisten = () => {};
+      listen('app:open-file', (e) => cb(e.payload)).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+    onTrayPaste: (cb) => {
+      let unlisten = () => {};
+      listen('tray:paste', () => cb()).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+    onFileDrop: (cb) => {
+      let unlisten = () => {};
+      getCurrentWebviewWindow().onDragDropEvent((event) => {
+        cb(event.payload);
+      }).then(u => { unlisten = u; });
+      return () => unlisten();
+    },
+    getCookieSessions: (cookiesFile, cookiesBrowser) => invoke('get_cookie_sessions', {
+      cookiesFile: cookiesFile || null,
+      cookiesBrowser: cookiesBrowser || null,
+    }),
+
+    storeGet: (key) => invoke('store_get', { key }),
+    storeGetAll: () => invoke('store_get_all'),
+    storeSet: (key, value) => invoke('store_set', { key, value }),
+    setTitleBarTheme: async () => true,
+
+    selectFolder: () => invoke('select_folder'),
+    selectSaveFile: (options) => invoke('select_save_file', { defaultPath: options?.defaultPath || null }),
+    selectCookiesFile: () => invoke('select_cookies_file'),
+
+    openPath: (filePath) => invoke('open_path', { filePath }),
+    showItemInFolder: (filePath) => invoke('show_item_in_folder', { filePath }),
+    openExternal: (url) => invoke('open_external', { url }),
+    readClipboard: () => invoke('read_clipboard'),
+  };
+}
