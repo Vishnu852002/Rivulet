@@ -1048,7 +1048,11 @@ fn read_clipboard() -> String {
 #[tauri::command]
 fn open_path(file_path: String) {
     #[cfg(windows)]
-    let _ = Command::new("cmd").args(["/C", "start", "", &file_path]).creation_flags(CREATE_NO_WINDOW).spawn();
+    {
+        if Path::new(&file_path).exists() {
+            let _ = Command::new("explorer").arg(&file_path).spawn();
+        }
+    }
 }
 
 #[tauri::command]
@@ -1059,8 +1063,17 @@ fn show_item_in_folder(file_path: String) {
 
 #[tauri::command]
 fn open_external(url: String) {
+    let clean = url.trim();
+    if !(clean.starts_with("https://") || clean.starts_with("http://"))
+        || clean.chars().any(|c| c.is_control() || c == '"')
+    {
+        return;
+    }
     #[cfg(windows)]
-    let _ = Command::new("cmd").args(["/C", "start", "", &url]).creation_flags(CREATE_NO_WINDOW).spawn();
+    let _ = Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", clean])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
 }
 
 #[tauri::command]
