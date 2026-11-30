@@ -1,35 +1,79 @@
 import React, { useState, useEffect } from 'react';
-import { Moon, Sun, RefreshCw, AlertCircle, CheckCircle, Info, Gauge, Cookie } from 'lucide-react';
+import { Moon, Sun, RefreshCw, AlertCircle, CheckCircle, Folder, FileKey2, X, LogIn, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import RadixSelect from '../components/RadixSelect';
+import InfiniteSlider from '../components/InfiniteSlider';
 
 const BROWSERS = [
   { value: 'none', label: 'None (default)' },
+  { value: 'firefox', label: 'Firefox (works while open)' },
   { value: 'chrome', label: 'Google Chrome' },
   { value: 'edge', label: 'Microsoft Edge' },
-  { value: 'firefox', label: 'Firefox' },
   { value: 'brave', label: 'Brave' },
   { value: 'opera', label: 'Opera' },
   { value: 'vivaldi', label: 'Vivaldi' },
 ];
 
-export default function Settings({ theme, onToggleTheme, speedLimit, onSpeedLimitChange, cookiesBrowser, onCookiesBrowserChange, speedUnit, onSpeedUnitChange }) {
+export default function Settings({
+  theme, onToggleTheme,
+  downloadFolder, onDownloadFolderChange,
+  smartFolders, onToggleSmartFolders,
+  speedLimit, onSpeedLimitChange,
+  cookiesBrowser, onCookiesBrowserChange,
+  cookiesFile, onCookiesFileChange,
+  speedUnit, onSpeedUnitChange,
+  maxConcurrent, onMaxConcurrentChange,
+  minimizeToTray, onToggleMinimizeToTray,
+  launchAtStartup = false, onToggleLaunchAtStartup,
+  clipboardWatcher, onToggleClipboardWatcher,
+  autoUpdateEngines = true, onToggleAutoUpdateEngines,
+  appUpdateInfo = null, onCheckAppUpdate, onInstallAppUpdate,
+  onOpenChangelog,
+  onUpdateStatusChange,
+}) {
   const [ytdlpVersion, setYtdlpVersion] = useState('Loading...');
   const [updateStatus, setUpdateStatus] = useState(null);
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [gdlVersion, setGdlVersion] = useState('Loading...');
+  const [gdlStatus, setGdlStatus] = useState(null);
+  const [gdlInfo, setGdlInfo] = useState(null);
   const [localSpeed, setLocalSpeed] = useState(speedLimit || '');
+  const [engines, setEngines] = useState(null);
+  const [contextMenuEnabled, setContextMenuEnabled] = useState(false);
 
   useEffect(() => {
     window.electronAPI.getYtdlpVersion().then(result => {
-      if (result.success) {
-        setYtdlpVersion(result.version);
-      } else {
-        setYtdlpVersion('Unknown');
-      }
+      setYtdlpVersion(result.success ? result.version : 'Unknown');
     });
+    window.electronAPI.getGalleryDlVersion?.().then(result => {
+      setGdlVersion(result?.success ? result.version : 'Unknown');
+    });
+    window.electronAPI.getEngineStatus?.().then(setEngines).catch(() => {});
+    window.electronAPI.getContextMenuStatus?.().then(v => setContextMenuEnabled(Boolean(v))).catch(() => {});
   }, []);
 
   useEffect(() => {
     setLocalSpeed(speedLimit || '');
   }, [speedLimit]);
+
+  const handleBrowseFolder = async () => {
+    const folder = await window.electronAPI.selectFolder();
+    if (folder) onDownloadFolderChange(folder);
+  };
+
+  const handleBrowseCookies = async () => {
+    const file = await window.electronAPI.selectCookiesFile();
+    if (file) onCookiesFileChange(file);
+  };
+
+  const handleInAppSignIn = async () => {
+    toast.info('Log into your account, then close the window to save cookies.');
+    const res = await window.electronAPI.openAuthWindow('https://www.instagram.com/accounts/login/');
+    if (res?.success && res.filePath) {
+      onCookiesFileChange(res.filePath);
+      toast.success(`Saved ${res.count} session cookies to Rivulet!`);
+    }
+  };
 
   const handleCheckUpdate = async () => {
     setUpdateStatus('checking');
@@ -39,14 +83,16 @@ export default function Settings({ theme, onToggleTheme, speedLimit, onSpeedLimi
         if (result.data.updateAvailable) {
           setUpdateStatus('available');
           setUpdateInfo(result.data);
+          onUpdateStatusChange?.(true);
         } else {
           setUpdateStatus('up-to-date');
+          onUpdateStatusChange?.(false);
         }
       } else {
         setUpdateStatus('error');
         setUpdateInfo({ error: result.error });
       }
-    } catch (e) {
+    } catch {
       setUpdateStatus('error');
       setUpdateInfo({ error: 'Failed to check for updates' });
     }
@@ -60,13 +106,53 @@ export default function Settings({ theme, onToggleTheme, speedLimit, onSpeedLimi
       if (result.success) {
         setYtdlpVersion(result.version);
         setUpdateStatus('updated');
+        onUpdateStatusChange?.(false);
       } else {
         setUpdateStatus('error');
         setUpdateInfo({ error: result.error });
       }
-    } catch (e) {
+    } catch {
       setUpdateStatus('error');
       setUpdateInfo({ error: 'Update failed' });
+    }
+  };
+
+  const handleCheckGdlUpdate = async () => {
+    setGdlStatus('checking');
+    try {
+      const result = await window.electronAPI.checkGalleryDlUpdate();
+      if (result.success) {
+        if (result.data.updateAvailable) {
+          setGdlStatus('available');
+          setGdlInfo(result.data);
+        } else {
+          setGdlStatus('up-to-date');
+        }
+      } else {
+        setGdlStatus('error');
+        setGdlInfo({ error: result.error });
+      }
+    } catch {
+      setGdlStatus('error');
+      setGdlInfo({ error: 'Failed to check for updates' });
+    }
+  };
+
+  const handlePerformGdlUpdate = async () => {
+    if (!gdlInfo?.downloadUrl) return;
+    setGdlStatus('updating');
+    try {
+      const result = await window.electronAPI.performGalleryDlUpdate(gdlInfo.downloadUrl);
+      if (result.success) {
+        setGdlVersion(result.version);
+        setGdlStatus('updated');
+      } else {
+        setGdlStatus('error');
+        setGdlInfo({ error: result.error });
+      }
+    } catch {
+      setGdlStatus('error');
+      setGdlInfo({ error: 'Update failed' });
     }
   };
 
@@ -76,39 +162,203 @@ export default function Settings({ theme, onToggleTheme, speedLimit, onSpeedLimi
 
   return (
     <div>
-      <h1 className="page-title">Settings</h1>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-subtitle">Storage, cookies, bandwidth, and engine updates</p>
+        </div>
+      </div>
 
-      <div className="card">
-        {/* Theme */}
+      <div className="section-label">General & Storage</div>
+      <div className="surface" style={{ marginBottom: 20 }}>
         <div className="setting-row">
-          <div className="setting-info">
-            <div className="setting-name">Appearance</div>
+          <div>
+            <div className="setting-title">Appearance</div>
             <div className="setting-desc" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {theme === 'dark' ? <><Moon size={14} /> Dark mode is on</> : <><Sun size={14} /> Light mode is on</>}
+              {theme === 'dark' ? <><Moon size={13} /> Dark mode</> : <><Sun size={13} /> Light mode</>}
             </div>
           </div>
           <button
             className={`switch ${theme === 'dark' ? 'active' : ''}`}
             onClick={onToggleTheme}
             id="theme-toggle"
+            type="button"
             aria-label="Toggle theme"
           >
             <div className="switch-knob" />
           </button>
         </div>
 
-        {/* Speed Limit */}
         <div className="setting-row">
-          <div className="setting-info">
-            <div className="setting-name" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Gauge size={16} /> Max Download Speed
-            </div>
-            <div className="setting-desc">
-              Limit bandwidth to avoid slowing down other activities. Examples: <code>5M</code> = 5 MB/s, <code>500K</code> = 500 KB/s
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="setting-title">Default Download Folder</div>
+            <div className="setting-desc" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {downloadFolder || 'System Downloads'}
             </div>
           </div>
+          <button className="btn btn-secondary btn-sm" onClick={handleBrowseFolder} type="button">
+            <Folder size={14} /> Change
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Smart Output Subfolders</div>
+            <div className="setting-desc">Automatically sort Quick Downloads into Videos, Images, Music, and Files</div>
+          </div>
+          <button
+            className={`switch ${smartFolders ? 'active' : ''}`}
+            onClick={() => onToggleSmartFolders(!smartFolders)}
+            type="button"
+            aria-label="Toggle smart output subfolders"
+          >
+            <div className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Concurrent Downloads</div>
+            <div className="setting-desc">How many queue items run at the same time</div>
+          </div>
+          <RadixSelect
+            value={String(maxConcurrent || 1)}
+            onValueChange={(v) => onMaxConcurrentChange(Number(v))}
+            options={[
+              { value: '1', label: '1 at a time' },
+              { value: '2', label: '2 parallel' },
+              { value: '3', label: '3 parallel' },
+            ]}
+            style={{ width: 160 }}
+          />
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Launch at Windows Startup</div>
+            <div className="setting-desc">Start Rivulet quietly in the tray when you sign in to Windows</div>
+          </div>
+          <button
+            className={`switch ${launchAtStartup ? 'active' : ''}`}
+            onClick={() => onToggleLaunchAtStartup?.(!launchAtStartup)}
+            type="button"
+            aria-label="Toggle launch at Windows startup"
+          >
+            <div className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Minimize to System Tray</div>
+            <div className="setting-desc">Keep Rivulet in the tray when closed so clipboard watcher stays active</div>
+          </div>
+          <button
+            className={`switch ${minimizeToTray ? 'active' : ''}`}
+            onClick={() => onToggleMinimizeToTray(!minimizeToTray)}
+            type="button"
+            aria-label="Toggle minimize to system tray"
+          >
+            <div className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Windows Explorer Right-Click (&quot;Send to Rivulet&quot;)</div>
+            <div className="setting-desc">Right-click any file in Explorer to open it in Rivulet</div>
+          </div>
+          <button
+            className={`switch ${contextMenuEnabled ? 'active' : ''}`}
+            onClick={async () => {
+              const next = !contextMenuEnabled;
+              await window.electronAPI.setContextMenu?.(next);
+              setContextMenuEnabled(next);
+              toast.success(next ? 'Added to Windows right-click menu' : 'Removed from right-click menu');
+            }}
+            type="button"
+            aria-label="Toggle Windows Explorer right-click menu"
+          >
+            <div className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Clipboard Link Watcher</div>
+            <div className="setting-desc">Pop a quick Fetch toast when you copy a supported URL</div>
+          </div>
+          <button
+            className={`switch ${clipboardWatcher ? 'active' : ''}`}
+            onClick={() => onToggleClipboardWatcher(!clipboardWatcher)}
+            type="button"
+            aria-label="Toggle clipboard link watcher"
+          >
+            <div className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Speed Display Unit</div>
+            <div className="setting-desc">How transfer speed appears in the queue</div>
+          </div>
+          <RadixSelect
+            value={speedUnit || 'MBs'}
+            onValueChange={onSpeedUnitChange}
+            options={[
+              { value: 'MBs', label: 'MB/s (bytes)' },
+              { value: 'Mbs', label: 'Mb/s (bits)' },
+            ]}
+            style={{ width: 160 }}
+          />
+        </div>
+      </div>
+
+      <div className="section-label">Cookies & Network</div>
+      <div className="surface" style={{ marginBottom: 20 }}>
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Use Cookies from Browser</div>
+            <div className="setting-desc">Access age-gated, Instagram, X, or members-only links</div>
+          </div>
+          <RadixSelect
+            value={cookiesBrowser || 'none'}
+            onValueChange={onCookiesBrowserChange}
+            options={BROWSERS}
+            style={{ width: 210 }}
+          />
+        </div>
+
+        <div className="setting-row">
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="setting-title">cookies.txt File (Fallback)</div>
+            <div className="setting-desc" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {cookiesFile || 'Overrides browser cookies when set (useful if Chrome locks its DB)'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {cookiesFile && (
+              <button className="btn-icon" onClick={() => onCookiesFileChange('')} title="Clear cookies.txt" type="button">
+                <X size={15} />
+              </button>
+            )}
+            <button className="btn btn-accent btn-sm" onClick={handleInAppSignIn} type="button">
+              <LogIn size={14} /> Sign in
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={handleBrowseCookies} type="button">
+              <FileKey2 size={14} /> Browse
+            </button>
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Max Download Speed</div>
+            <div className="setting-desc">Examples: <code>5M</code> (5 MB/s), <code>500K</code> (500 KB/s)</div>
+          </div>
           <input
-            className="form-input"
+            className="form-input tabular"
             type="text"
             value={localSpeed}
             onChange={e => setLocalSpeed(e.target.value)}
@@ -118,111 +368,152 @@ export default function Settings({ theme, onToggleTheme, speedLimit, onSpeedLimi
             style={{ width: 120, textAlign: 'center' }}
           />
         </div>
+      </div>
 
-        {/* Cookies from Browser */}
+      <div className="section-label">Engine & About</div>
+      <div className="surface">
         <div className="setting-row">
-          <div className="setting-info">
-            <div className="setting-name" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Cookie size={16} /> Use Cookies from Browser
-            </div>
-            <div className="setting-desc">
-              Borrow your existing login session to access age-restricted or members-only content. No passwords are stored.
-            </div>
+          <div>
+            <div className="setting-title">Auto-Update Engines</div>
+            <div className="setting-desc">Automatically update yt-dlp and gallery-dl on startup</div>
           </div>
-          <select
-            className="form-select"
-            value={cookiesBrowser || 'none'}
-            onChange={e => onCookiesBrowserChange(e.target.value)}
-            style={{ width: 180 }}
+          <button
+            className={`switch ${autoUpdateEngines ? 'active' : ''}`}
+            onClick={() => onToggleAutoUpdateEngines?.(!autoUpdateEngines)}
+            type="button"
+            aria-label="Toggle auto-update engines"
           >
-            {BROWSERS.map(b => (
-              <option key={b.value} value={b.value}>{b.label}</option>
-            ))}
-          </select>
+            <div className="switch-knob" />
+          </button>
         </div>
 
-        {/* Speed Unit Display */}
         <div className="setting-row">
-          <div className="setting-info">
-            <div className="setting-name" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Gauge size={16} /> Speed Display Unit
-            </div>
-            <div className="setting-desc">
-              How download speed is shown in the queue.
-            </div>
+          <div>
+            <div className="setting-title">yt-dlp Engine</div>
+            <div className="setting-desc tabular">Version: {ytdlpVersion}</div>
           </div>
-          <select
-            className="form-select"
-            value={speedUnit || 'MBs'}
-            onChange={e => onSpeedUnitChange(e.target.value)}
-            style={{ width: 140 }}
-          >
-            <option value="MBs">MB/s (bytes)</option>
-            <option value="Mbs">Mb/s (bits)</option>
-          </select>
-        </div>
-
-        {/* yt-dlp Version */}
-        <div className="setting-row">
-          <div className="setting-info">
-            <div className="setting-name">yt-dlp Version</div>
-            <div className="setting-desc" style={{ marginBottom: 4 }}>{ytdlpVersion}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Updates the core download engine from GitHub. Essential if YouTube downloads start failing.
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             {updateStatus === 'checking' && (
-              <span style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <RefreshCw size={14} style={{ animation: 'spin 2s linear infinite' }} /> Checking...
+              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <RefreshCw size={13} className="spin" /> Checking...
               </span>
             )}
             {updateStatus === 'up-to-date' && (
-              <span style={{ fontSize: 13, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <CheckCircle size={14} /> Up to date!
+              <span style={{ fontSize: 12.5, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <CheckCircle size={13} /> Up to date
               </span>
             )}
             {updateStatus === 'available' && (
               <>
-                <span style={{ fontSize: 13, color: 'var(--warning)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Info size={14} /> {updateInfo?.latestVersion} available
-                </span>
-                <button className="btn btn-accent btn-sm" onClick={handlePerformUpdate}>
-                  Update
-                </button>
+                <span style={{ fontSize: 12.5, color: 'var(--warning)' }}>{updateInfo?.latestVersion} available</span>
+                <button className="btn btn-accent btn-sm" onClick={handlePerformUpdate} type="button">Update</button>
               </>
             )}
             {updateStatus === 'updating' && (
-              <span style={{ fontSize: 13, color: 'var(--accent-light)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <RefreshCw size={14} style={{ animation: 'spin 2s linear infinite' }} /> Updating...
+              <span style={{ fontSize: 12.5, color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <RefreshCw size={13} className="spin" /> Updating...
               </span>
             )}
             {updateStatus === 'updated' && (
-              <span style={{ fontSize: 13, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <CheckCircle size={14} /> Updated!
+              <span style={{ fontSize: 12.5, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <CheckCircle size={13} /> Updated
               </span>
             )}
             {updateStatus === 'error' && (
-              <span style={{ fontSize: 13, color: 'var(--error)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <AlertCircle size={14} /> {updateInfo?.error}
+              <span style={{ fontSize: 12.5, color: 'var(--error)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <AlertCircle size={13} /> {updateInfo?.error}
               </span>
             )}
             {(!updateStatus || updateStatus === 'up-to-date' || updateStatus === 'error') && (
-              <button className="btn btn-secondary btn-sm" onClick={handleCheckUpdate}>
-                <RefreshCw size={14} /> Check for Update
+              <button className="btn btn-secondary btn-sm" onClick={handleCheckUpdate} type="button">
+                <RefreshCw size={13} /> Check for Update
               </button>
             )}
           </div>
         </div>
 
-        {/* About */}
-        <div className="setting-row" style={{ borderBottom: 'none' }}>
-          <div className="setting-info">
-            <div className="setting-name">About</div>
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">gallery-dl Engine</div>
+            <div className="setting-desc tabular">Version: {gdlVersion}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            {gdlStatus === 'checking' && (
+              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <RefreshCw size={13} className="spin" /> Checking...
+              </span>
+            )}
+            {gdlStatus === 'up-to-date' && (
+              <span style={{ fontSize: 12.5, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <CheckCircle size={13} /> Up to date
+              </span>
+            )}
+            {gdlStatus === 'available' && (
+              <>
+                <span style={{ fontSize: 12.5, color: 'var(--warning)' }}>{gdlInfo?.latestVersion} available</span>
+                <button className="btn btn-accent btn-sm" onClick={handlePerformGdlUpdate} type="button">Update</button>
+              </>
+            )}
+            {gdlStatus === 'updating' && (
+              <span style={{ fontSize: 12.5, color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <RefreshCw size={13} className="spin" /> Updating...
+              </span>
+            )}
+            {gdlStatus === 'updated' && (
+              <span style={{ fontSize: 12.5, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <CheckCircle size={13} /> Updated
+              </span>
+            )}
+            {gdlStatus === 'error' && (
+              <span style={{ fontSize: 12.5, color: 'var(--error)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <AlertCircle size={13} /> {gdlInfo?.error}
+              </span>
+            )}
+            {(!gdlStatus || gdlStatus === 'up-to-date' || gdlStatus === 'error') && (
+              <button className="btn btn-secondary btn-sm" onClick={handleCheckGdlUpdate} type="button">
+                <RefreshCw size={13} /> Check for Update
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Rivulet</div>
             <div className="setting-desc">
-              Rivulet v1.0.0 — Powered by yt-dlp & ffmpeg
+              v2.0.0 · All-in-One Media &amp; File Utility
+              {appUpdateInfo?.available ? ` · v${appUpdateInfo.version} ready` : ''}
             </div>
           </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {appUpdateInfo?.available ? (
+              <button className="btn btn-primary btn-sm" onClick={onInstallAppUpdate} type="button">
+                <Download size={13} /> Update to v{appUpdateInfo.version}
+              </button>
+            ) : (
+              <button className="btn btn-secondary btn-sm" onClick={onCheckAppUpdate} type="button">
+                <RefreshCw size={13} /> Check App Update
+              </button>
+            )}
+            <button className="btn btn-secondary btn-sm" onClick={onOpenChangelog} type="button">
+              <Sparkles size={13} /> What&apos;s New
+            </button>
+          </div>
+        </div>
+
+        <div style={{ padding: '14px 18px', borderTop: '1px solid var(--border)' }}>
+          <div className="setting-title" style={{ marginBottom: 4 }}>Powered By Open-Source Engines</div>
+          <div className="setting-desc" style={{ marginBottom: 10 }}>Click any engine to visit its repository</div>
+          <InfiniteSlider
+            onItemClick={(item) => window.electronAPI.openExternal(item.url)}
+            items={[
+              { name: 'yt-dlp', role: 'Video & Audio', url: 'https://github.com/yt-dlp/yt-dlp' },
+              { name: 'gallery-dl', role: 'Images & Galleries', url: 'https://github.com/mikf/gallery-dl' },
+              { name: 'FFmpeg', role: 'Media Studio', url: 'https://ffmpeg.org' },
+              { name: 'aria2', role: '16x Downloads', url: 'https://github.com/aria2/aria2' },
+              { name: 'spotDL', role: 'Music', url: 'https://github.com/spotDL/spotify-downloader' },
+            ]}
+          />
         </div>
       </div>
     </div>

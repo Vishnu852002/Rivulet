@@ -1,0 +1,88 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Rivulet",
+  "version": "2.0.0",
+  "identifier": "com.rivulet.app",
+  "build": {
+    "beforeDevCommand": "npm run dev:vite",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Rivulet",
+        "width": 1120,
+        "height": 760,
+        "minWidth": 920,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true,
+        "decorations": false,
+        "visible": true,
+        "backgroundColor": "#0b0f17"
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "nsis",
+    "createUpdaterArtifacts": true,
+    "licenseFile": "../EULA.txt",
+    "publisher": "vishnuvee.com",
+    "shortDescription": "All-in-One Media & File Utility",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "../bin/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["mp4", "mkv", "webm", "mov", "avi", "mp3", "wav", "flac", "m4a"],
+        "name": "Rivulet Media",
+        "description": "Open media in Rivulet Studio",
+        "role": "Editor"
+      },
+      {
+        "ext": ["png", "jpg", "jpeg", "webp", "bmp", "pdf"],
+        "name": "Rivulet Document & Image",
+        "description": "Open file in Rivulet File Tools",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp",
+        "installerHooks": "nsis-hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY3NUFGODFGNUM3Q0FFOEQKUldTTnJueGNIL2hhWnoxOUZMVGRSbEEyeTRQTGZMODd3b2U2YUlHN3BaVm9nUU42bEYvZTI5aFgK",
+      "endpoints": [
+        "https://github.com/Vishnu852002/Rivulet/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

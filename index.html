@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" style="background:#0b0f17">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,8 +8,129 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      #pre-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: radial-gradient(circle at 50% 45%, rgba(14, 165, 233, 0.14), rgba(11, 15, 23, 0.78) 65%);
+        backdrop-filter: blur(28px) saturate(150%);
+        -webkit-backdrop-filter: blur(28px) saturate(150%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        user-select: none;
+        transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 0.42s ease;
+      }
+      #pre-splash.hide {
+        opacity: 0;
+        transform: scale(1.03);
+        backdrop-filter: blur(0px);
+        -webkit-backdrop-filter: blur(0px);
+        pointer-events: none;
+      }
+      .ripple-stage {
+        position: relative;
+        width: 180px;
+        height: 180px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .drop-pill {
+        position: absolute;
+        top: 12px;
+        width: 12px;
+        height: 18px;
+        border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+        background: linear-gradient(180deg, #67E8F9, #0EA5E9);
+        box-shadow: 0 0 20px rgba(56, 189, 248, 0.85);
+        animation: dropFall 0.36s cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards;
+      }
+      .ring {
+        position: absolute;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: 2px solid rgba(56, 189, 248, 0.75);
+        filter: blur(0.6px);
+        opacity: 0;
+        transform: scale(0.2);
+      }
+      .r1 { animation: rippleOut 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.32s forwards; }
+      .r2 { border-color: rgba(14, 165, 233, 0.55); filter: blur(1px); animation: rippleOut 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.44s forwards; }
+      .r3 { border-color: rgba(37, 99, 235, 0.4); filter: blur(1.5px); animation: rippleOut 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.56s forwards; }
+      .wf-logo {
+        opacity: 0;
+        transform: scale(0.75);
+        animation: logoBloom 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.34s forwards;
+        filter: drop-shadow(0 8px 28px rgba(14, 165, 233, 0.32));
+      }
+      .wf-title {
+        text-align: center;
+        opacity: 0;
+        transform: translateY(8px);
+        animation: titleUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.45s forwards;
+      }
+      .wf-name {
+        font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+        font-size: 25px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        color: #f4f7fb;
+      }
+      .wf-sub {
+        font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+        font-size: 12.5px;
+        color: #8b9bb4;
+        margin-top: 3px;
+      }
+      @keyframes dropFall {
+        0% { transform: translateY(-24px) scaleY(1.2); opacity: 0; }
+        30% { opacity: 1; }
+        90% { transform: translateY(68px) scaleY(1); opacity: 1; }
+        100% { transform: translateY(74px) scale(0.3); opacity: 0; }
+      }
+      @keyframes rippleOut {
+        0% { transform: scale(0.2); opacity: 0.9; }
+        100% { transform: scale(4.6); opacity: 0; }
+      }
+      @keyframes logoBloom {
+        0% { opacity: 0; transform: scale(0.72); filter: blur(6px) drop-shadow(0 8px 28px rgba(14, 165, 233, 0.32)); }
+        100% { opacity: 1; transform: scale(1); filter: blur(0px) drop-shadow(0 8px 28px rgba(14, 165, 233, 0.32)); }
+      }
+      @keyframes titleUp {
+        to { opacity: 1; transform: translateY(0); }
+      }
+    </style>
   </head>
-  <body>
+  <body style="margin:0">
+    <div id="pre-splash" onclick="this.classList.add('hide')">
+      <div class="ripple-stage">
+        <div class="drop-pill"></div>
+        <div class="ring r1"></div>
+        <div class="ring r2"></div>
+        <div class="ring r3"></div>
+        <svg class="wf-logo" width="124" height="124" viewBox="0 0 128 128" fill="none">
+          <defs>
+            <linearGradient id="pre-wf" x1="36" y1="10" x2="92" y2="118" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38F2FF"/>
+              <stop offset="45%" stop-color="#05AEFA"/>
+              <stop offset="100%" stop-color="#0D47F2"/>
+            </linearGradient>
+          </defs>
+          <path d="M14 14C36 14 48 27 48 54C48 70 49 82 54 90C36 86 33 71 33 52C33 30 27 19 14 14Z" fill="url(#pre-wf)"/>
+          <path d="M32 14C56 14 70 28 70 60C70 86 73 102 88 114C63 114 54 96 54 64C54 34 47 20 32 14Z" fill="url(#pre-wf)"/>
+          <path d="M51 14C78 14 92 29 92 61C92 85 96 101 110 112C86 112 76 94 76 62C76 34 68 20 51 14Z" fill="url(#pre-wf)"/>
+        </svg>
+      </div>
+      <div class="wf-title">
+        <div class="wf-name">Rivulet</div>
+        <div class="wf-sub">All-in-One Media &amp; File Utility</div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

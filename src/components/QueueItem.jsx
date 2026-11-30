@@ -1,93 +1,119 @@
 import React from 'react';
-import { Film, X, AlertCircle, Pause, Play, Trash2 } from 'lucide-react';
+import { motion } from 'motion/react';
+import { Film, AlertCircle, Pause, Play, Trash2, RotateCcw, Folder, ExternalLink } from 'lucide-react';
 import ProgressBar from './ProgressBar';
 
-const FORMAT_LABELS = {
-  mp4: 'MP4', mp3: 'MP3', m4a: 'M4A', webm: 'WEBM',
-  aac: 'AAC', flac: 'FLAC', wav: 'WAV', opus: 'OPUS',
+const STATUS_PILLS = {
+  waiting: { label: 'Waiting', cls: 'pill' },
+  downloading: { label: 'Downloading', cls: 'pill pill-accent' },
+  paused: { label: 'Paused', cls: 'pill pill-warning' },
+  done: { label: 'Done', cls: 'pill pill-success' },
+  failed: { label: 'Failed', cls: 'pill pill-error' },
 };
 
-export default function QueueItem({ item, onCancel, onRemove, onPause, onResume, speedUnit }) {
-  const statusMap = {
-    waiting: { label: 'Waiting', className: 'status-waiting' },
-    downloading: { label: 'Downloading', className: 'status-downloading' },
-    paused: { label: 'Paused', className: 'status-waiting' },
-    done: { label: 'Done', className: 'status-done' },
-    failed: { label: 'Failed', className: 'status-failed' },
-  };
-
-  const status = statusMap[item.status] || statusMap.waiting;
+export default function QueueItem({ item, onCancel, onRemove, onPause, onResume, onRetry, speedUnit }) {
+  const status = STATUS_PILLS[item.status] || STATUS_PILLS.waiting;
   const isAudio = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'opus'].includes(item.format);
 
   return (
-    <div className="list-item">
+    <motion.div
+      className="list-row"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18 }}
+    >
       {item.thumbnail ? (
-        <img className="list-item-thumb" src={item.thumbnail} alt="" onError={e => e.target.style.display = 'none'} />
+        <img
+          className="list-thumb"
+          src={item.thumbnail}
+          alt=""
+          onError={e => { e.target.style.display = 'none'; }}
+        />
       ) : (
-        <div className="list-item-thumb" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}><Film size={24} /></div>
+        <div className="list-thumb"><Film size={18} /></div>
       )}
-      <div className="list-item-content">
-        <div 
-          className="list-item-title"
+
+      <div className="list-body">
+        <div
+          className="list-title clickable"
           onClick={() => item.url && window.electronAPI.openExternal(item.url)}
-          style={{ cursor: 'pointer', transition: 'color 0.2s' }}
-          onMouseOver={e => e.target.style.color = 'var(--accent-light)'}
-          onMouseOut={e => e.target.style.color = ''}
+          title={item.url}
         >
           {item.title || 'Untitled'}
         </div>
-        <div className="list-item-meta">
-          <span className="badge badge-outline">{FORMAT_LABELS[item.format] || item.format?.toUpperCase()}</span>
+        <div className="list-meta">
+          <span className="pill">{item.format?.toUpperCase() || 'MP4'}</span>
           {item.quality && item.quality !== 'best' && !isAudio && (
-            <span>{item.quality}p</span>
+            <span className="tabular">{item.quality}p</span>
           )}
+          <span className={status.cls}>{status.label}</span>
         </div>
+
         {item.status === 'downloading' && (
           <ProgressBar
             percentage={item.progress}
             speed={item.speed}
             eta={item.eta}
+            downloaded={item.downloaded}
+            total={item.total}
             speedUnit={speedUnit}
           />
         )}
+
         {item.status === 'paused' && (
-          <div style={{ fontSize: 12, color: 'var(--warning)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Pause size={14} /> Paused at {(item.progress || 0).toFixed(1)}%
+          <div style={{ fontSize: 12, color: 'var(--warning)', marginTop: 6 }} className="tabular">
+            Paused at {(item.progress || 0).toFixed(1)}%
           </div>
         )}
+
         {item.status === 'failed' && item.error && (
-          <div style={{ fontSize: 12, color: 'var(--error)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <AlertCircle size={14} /> {item.error}
+          <div style={{ fontSize: 12, color: 'var(--error)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+            <AlertCircle size={13} /> {item.error}
           </div>
         )}
       </div>
-      <div className="list-item-actions">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className={`status-dot ${status.className}`} />
-          <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500, width: 80 }}>{status.label}</span>
-        </div>
-        
+
+      <div className="list-actions">
         {item.status === 'downloading' && (
-          <button className="btn-icon" onClick={() => onPause(item.queueId)} title="Pause">
-            <Pause size={16} />
-          </button>
+          <>
+            <button className="btn-icon" onClick={() => onPause(item.queueId)} title="Pause">
+              <Pause size={15} />
+            </button>
+            <button className="btn btn-danger btn-sm" onClick={() => onCancel(item.queueId)}>
+              Cancel
+            </button>
+          </>
         )}
+
         {item.status === 'paused' && (
-          <button className="btn-icon" onClick={() => onResume(item.queueId)} title="Resume" style={{ color: 'var(--success)' }}>
-            <Play size={16} />
+          <button className="btn btn-secondary btn-sm" onClick={() => onResume(item.queueId)}>
+            <Play size={13} /> Resume
           </button>
         )}
-        {item.status === 'downloading' && (
-          <button className="btn btn-danger btn-sm" onClick={() => onCancel(item.queueId)}>
-            Cancel
+
+        {item.status === 'failed' && (
+          <button className="btn btn-secondary btn-sm" onClick={() => onRetry(item.queueId)}>
+            <RotateCcw size={13} /> Retry
           </button>
         )}
-        {(item.status === 'done' || item.status === 'failed' || item.status === 'paused' || item.status === 'waiting') && (
+
+        {item.status === 'done' && item.filePath && (
+          <>
+            <button className="btn-icon" onClick={() => window.electronAPI.openPath(item.filePath)} title="Open File">
+              <ExternalLink size={15} />
+            </button>
+            <button className="btn-icon" onClick={() => window.electronAPI.showItemInFolder(item.filePath)} title="Show in Folder">
+              <Folder size={15} />
+            </button>
+          </>
+        )}
+
+        {item.status !== 'downloading' && (
           <button className="btn-icon" onClick={() => onRemove(item.queueId)} title="Remove">
-            <Trash2 size={16} />
+            <Trash2 size={15} />
           </button>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

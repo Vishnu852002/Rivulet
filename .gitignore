@@ -5,6 +5,12 @@ npm-debug.log*
 # build output
 dist/
 release/
+src-tauri/target/
+src-tauri/gen/
+
+# signing keys & updater signatures
+*.key
+*.sig
 
 # bundled binaries (too large for git — see README)
 bin/

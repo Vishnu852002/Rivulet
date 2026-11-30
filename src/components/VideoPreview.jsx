@@ -1,5 +1,5 @@
 import React from 'react';
-import { Film, User, Clock, ListVideo } from 'lucide-react';
+import { Film, User, ListVideo, Images, FileDown, Music } from 'lucide-react';
 
 function formatDuration(seconds) {
   if (!seconds || seconds <= 0) return '';
@@ -13,11 +13,11 @@ function formatDuration(seconds) {
 export default function VideoPreview({ metadata, loading }) {
   if (loading) {
     return (
-      <div className="video-preview">
-        <div className="video-thumbnail skeleton" style={{ width: 180, height: 100 }} />
-        <div className="video-info">
-          <div className="skeleton" style={{ width: '80%', height: 20, marginBottom: 10 }} />
-          <div className="skeleton" style={{ width: '50%', height: 14 }} />
+      <div className="preview-card">
+        <div className="skeleton" style={{ width: 192, height: 108, borderRadius: 10, flexShrink: 0 }} />
+        <div style={{ flex: 1 }}>
+          <div className="skeleton" style={{ width: '78%', height: 18, marginBottom: 10 }} />
+          <div className="skeleton" style={{ width: '42%', height: 14 }} />
         </div>
       </div>
     );
@@ -26,44 +26,71 @@ export default function VideoPreview({ metadata, loading }) {
   if (!metadata) return null;
 
   const isPlaylist = metadata.type === 'playlist';
+  const engineLabels = {
+    ytdlp: 'Video · yt-dlp',
+    'gallery-dl': `Images · gallery-dl (${metadata.itemCount || 1})`,
+    aria2c: 'Fast File · aria2c',
+    spotdl: 'Music · spotDL',
+  };
+  const targetUrl = metadata.url || metadata.original_url;
+  const durationStr = formatDuration(metadata.duration);
 
   return (
-    <div className="video-preview">
-      {metadata.thumbnail ? (
-        <img
-          className="video-thumbnail"
-          src={metadata.thumbnail}
-          alt={metadata.title}
-          onError={(e) => { e.target.style.display = 'none'; }}
-          onClick={() => metadata.original_url && window.electronAPI.openExternal(metadata.original_url)}
-          style={{ cursor: metadata.original_url ? 'pointer' : 'default' }}
+    <div className="preview-card">
+      {metadata.thumbnail && (
+        <div
+          className="preview-backdrop"
+          style={{ backgroundImage: `url(${metadata.thumbnail})` }}
         />
-      ) : (
-        <div className="video-thumbnail" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-          <Film size={32} />
-        </div>
       )}
-      <div className="video-info">
-        <div 
-          className="video-title" 
-          onClick={() => metadata.original_url && window.electronAPI.openExternal(metadata.original_url)}
-          style={{ cursor: metadata.original_url ? 'pointer' : 'default', textDecoration: metadata.original_url ? 'underline transparent' : 'none', transition: 'text-decoration 0.2s' }}
-          onMouseOver={e => metadata.original_url && (e.target.style.textDecoration = 'underline')}
-          onMouseOut={e => metadata.original_url && (e.target.style.textDecoration = 'underline transparent')}
+      <div
+        className="preview-thumb-wrap"
+        onClick={() => targetUrl && window.electronAPI.openExternal(targetUrl)}
+        style={{ cursor: targetUrl ? 'pointer' : 'default' }}
+      >
+        {metadata.thumbnail ? (
+          <img
+            className="preview-thumb"
+            src={metadata.thumbnail}
+            alt={metadata.title}
+            onError={(e) => { e.target.style.display = 'none'; }}
+          />
+        ) : (
+          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+            <Film size={28} />
+          </div>
+        )}
+        {durationStr && <span className="preview-duration">{durationStr}</span>}
+      </div>
+
+      <div className="preview-info">
+        <div
+          className={`preview-title ${targetUrl ? 'clickable' : ''}`}
+          onClick={() => targetUrl && window.electronAPI.openExternal(targetUrl)}
+          style={{ cursor: targetUrl ? 'pointer' : 'default' }}
         >
           {metadata.title}
         </div>
-        <div className="video-meta">
-          {metadata.uploader && <div className="video-meta-item"><User size={14} /> {metadata.uploader}</div>}
-          {metadata.duration > 0 && <div className="video-meta-item"><Clock size={14} /> {formatDuration(metadata.duration)}</div>}
-        </div>
-        {isPlaylist && (
-          <div style={{ marginTop: 12 }}>
-            <span className="badge badge-accent">
-              <ListVideo size={14} /> Playlist • {metadata.videoCount} videos
+        <div className="preview-meta">
+          {metadata.uploader && (
+            <span className="preview-meta-item">
+              <User size={13} /> {metadata.uploader}
             </span>
-          </div>
-        )}
+          )}
+          {metadata.engine && (
+            <span className="pill pill-accent">
+              {metadata.engine === 'gallery-dl' && <Images size={12} />}
+              {metadata.engine === 'aria2c' && <FileDown size={12} />}
+              {metadata.engine === 'spotdl' && <Music size={12} />}
+              {engineLabels[metadata.engine] || metadata.engine}
+            </span>
+          )}
+          {isPlaylist && (
+            <span className="pill pill-accent">
+              <ListVideo size={12} /> Playlist · {metadata.videoCount} videos
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
