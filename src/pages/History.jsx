@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Trash2, Folder, Film, Search, RotateCcw, ExternalLink } from 'lucide-react';
+import { Trash2, Folder, Film, Search, RotateCcw, ExternalLink, Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
+import { getHandoffActions } from '../lib/handoff';
 
 const AUDIO_FORMATS = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'opus'];
 
-export default function History({ history, onClearHistory, onRemoveItem, onRedownload }) {
+export default function History({ history, onClearHistory, onRemoveItem, onRedownload, onHandoff }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -127,6 +128,23 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
                   {item.format && <span className="pill">{item.format.toUpperCase()}</span>}
                   <span className="tabular">{formatDate(item.date)}</span>
                 </div>
+                {item.filePath && onHandoff && (() => {
+                  const handoffs = getHandoffActions(item.filePath, item.format);
+                  return handoffs.length > 0 ? (
+                    <div className="handoff-row">
+                      {handoffs.map(action => (
+                        <button
+                          key={action.id}
+                          type="button"
+                          className="handoff-chip"
+                          onClick={(e) => { e.stopPropagation(); onHandoff(item.filePath, action); }}
+                        >
+                          <Sparkles size={10} /> {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null;
+                })()}
               </div>
 
               <div className="list-actions">

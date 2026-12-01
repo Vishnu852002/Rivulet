@@ -1,6 +1,6 @@
 {
   "name": "rivulet",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Rivulet — All-in-One Media, File & Web Utility",
   "scripts": {
     "setup": "node scripts/setup-bin.js",
@@ -9,7 +9,7 @@
     "dev:vite": "vite",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build && node scripts/generate-latest-json.mjs"
   },
   "dependencies": {
     "@radix-ui/react-select": "^2.4.1",

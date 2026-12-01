@@ -3,7 +3,7 @@ import { Trash2, ClipboardList } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import QueueItem from '../components/QueueItem';
 
-export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onPause, onResume, onRetry, speedUnit }) {
+export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onPause, onResume, onRetry, onHandoff, speedUnit }) {
   const hasCompleted = queue.some(i => i.status === 'done' || i.status === 'failed');
   const downloading = queue.filter(i => i.status === 'downloading').length;
   const paused = queue.filter(i => i.status === 'paused').length;
@@ -47,6 +47,7 @@ export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onP
                   onPause={onPause}
                   onResume={onResume}
                   onRetry={onRetry}
+                  onHandoff={onHandoff}
                   speedUnit={speedUnit}
                 />
               </motion.div>

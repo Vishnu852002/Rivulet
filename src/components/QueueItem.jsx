@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Film, AlertCircle, Pause, Play, Trash2, RotateCcw, Folder, ExternalLink } from 'lucide-react';
+import { Film, AlertCircle, Pause, Play, Trash2, RotateCcw, Folder, ExternalLink, Sparkles } from 'lucide-react';
 import ProgressBar from './ProgressBar';
+import { getHandoffActions } from '../lib/handoff';
 
 const STATUS_PILLS = {
   waiting: { label: 'Waiting', cls: 'pill' },
@@ -11,9 +12,10 @@ const STATUS_PILLS = {
   failed: { label: 'Failed', cls: 'pill pill-error' },
 };
 
-export default function QueueItem({ item, onCancel, onRemove, onPause, onResume, onRetry, speedUnit }) {
+export default function QueueItem({ item, onCancel, onRemove, onPause, onResume, onRetry, onHandoff, speedUnit }) {
   const status = STATUS_PILLS[item.status] || STATUS_PILLS.waiting;
   const isAudio = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'opus'].includes(item.format);
+  const handoffs = item.status === 'done' && item.filePath ? getHandoffActions(item.filePath, item.format) : [];
 
   return (
     <motion.div
@@ -69,6 +71,21 @@ export default function QueueItem({ item, onCancel, onRemove, onPause, onResume,
         {item.status === 'failed' && item.error && (
           <div style={{ fontSize: 12, color: 'var(--error)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
             <AlertCircle size={13} /> {item.error}
+          </div>
+        )}
+
+        {handoffs.length > 0 && onHandoff && (
+          <div className="handoff-row">
+            {handoffs.map(action => (
+              <button
+                key={action.id}
+                type="button"
+                className="handoff-chip"
+                onClick={() => onHandoff(item.filePath, action)}
+              >
+                <Sparkles size={10} /> {action.label}
+              </button>
+            ))}
           </div>
         )}
       </div>

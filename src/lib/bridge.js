@@ -95,7 +95,50 @@ export function createTauriBridge() {
         return { success: false, error: e.message || String(e) };
       }
     },
+    splitPdf: async (filePath, pageRanges, outputDir) => {
+      try {
+        const bytes = new Uint8Array(await invoke('read_file_bytes', { path: filePath }));
+        const src = await PDFDocument.load(bytes);
+        const total = src.getPageCount();
+        const indices = [];
+        const raw = (pageRanges || '').trim();
+        if (!raw || raw.toLowerCase() === 'all') {
+          for (let i = 0; i < total; i += 1) indices.push(i);
+        } else {
+          for (const part of raw.split(',')) {
+            const p = part.trim();
+            if (!p) continue;
+            if (p.includes('-')) {
+              const [a, b] = p.split('-').map(n => Number(n.trim()));
+              if (!Number.isNaN(a) && !Number.isNaN(b)) {
+                const start = Math.max(1, Math.min(a, b));
+                const end = Math.min(total, Math.max(a, b));
+                for (let i = start; i <= end; i += 1) indices.push(i - 1);
+              }
+            } else {
+              const n = Number(p);
+              if (!Number.isNaN(n) && n >= 1 && n <= total) indices.push(n - 1);
+            }
+          }
+        }
+        const unique = [...new Set(indices)];
+        if (unique.length === 0) return { success: false, error: `No valid pages (PDF has ${total} pages).` };
+
+        const outDoc = await PDFDocument.create();
+        const copied = await outDoc.copyPages(src, unique);
+        copied.forEach(pg => outDoc.addPage(pg));
+        const dir = outputDir || (await invoke('get_downloads_dir'));
+        const stem = (filePath.split(/[\\/]/).pop() || 'document').replace(/\.pdf$/i, '');
+        const outPath = `${dir}\\${stem}_pages_${Date.now()}.pdf`;
+        const outBytes = Array.from(await outDoc.save());
+        await invoke('write_file_bytes', { path: outPath, bytes: outBytes });
+        return { success: true, filePath: outPath, pageCount: unique.length, totalPages: total };
+      } catch (e) {
+        return { success: false, error: e.message || String(e) };
+      }
+    },
     webpageToPdf: (url, outputDir) => invoke('webpage_to_pdf', { url, outputDir: outputDir || null }),
+    syncSubscription: (options) => invoke('sync_subscription', { options }),
 
     getAppVersion: () => invoke('get_app_version'),
     setTrayEnabled: (enabled) => invoke('set_tray_enabled', { enabled }),
@@ -138,7 +181,11 @@ export function createTauriBridge() {
         }
         return { success: true, available: false };
       } catch (e) {
-        return { success: false, available: false, error: e?.message || String(e) };
+        const msg = e?.message || String(e);
+        if (msg.toLowerCase().includes('manifest') || msg.includes('404') || msg.toLowerCase().includes('release json')) {
+          return { success: true, available: false, noManifest: true };
+        }
+        return { success: false, available: false, error: msg };
       }
     },
     installAppUpdate: async () => {

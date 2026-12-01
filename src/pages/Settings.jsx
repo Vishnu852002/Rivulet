@@ -26,6 +26,7 @@ export default function Settings({
   minimizeToTray, onToggleMinimizeToTray,
   launchAtStartup = false, onToggleLaunchAtStartup,
   clipboardWatcher, onToggleClipboardWatcher,
+  miniDropZone = false, onToggleMiniDropZone,
   autoUpdateEngines = true, onToggleAutoUpdateEngines,
   appUpdateInfo = null, onCheckAppUpdate, onInstallAppUpdate,
   onOpenChangelog,
@@ -293,6 +294,21 @@ export default function Settings({
             onClick={() => onToggleClipboardWatcher(!clipboardWatcher)}
             type="button"
             aria-label="Toggle clipboard link watcher"
+          >
+            <div className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Floating Mini Drop-Zone</div>
+            <div className="setting-desc">Show a compact glass pill in the corner for quick paste or file drops</div>
+          </div>
+          <button
+            className={`switch ${miniDropZone ? 'active' : ''}`}
+            onClick={() => onToggleMiniDropZone?.(!miniDropZone)}
+            type="button"
+            aria-label="Toggle floating mini drop-zone"
           >
             <div className="switch-knob" />
           </button>

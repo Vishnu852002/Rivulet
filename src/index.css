@@ -2057,3 +2057,325 @@ body {
 .switch-knob {
   transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+
+/* ============================================
+   v2.1.0 — Glisse Liquid Glass & Editorial Craft
+   ============================================ */
+
+.glass-panel {
+  position: relative;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.025) 100%);
+  backdrop-filter: blur(26px) saturate(1.75);
+  -webkit-backdrop-filter: blur(26px) saturate(1.75);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 18px 42px -14px rgba(0, 0, 0, 0.55);
+}
+
+.light-mode .glass-panel {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, rgba(241, 245, 249, 0.72) 100%);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 1px 0 0 rgba(255, 255, 255, 0.7),
+    0 14px 34px -12px rgba(15, 23, 42, 0.12);
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.light-mode .glass-pill {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+/* Connected workflow quick-action chips */
+.handoff-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.handoff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  color: var(--text-secondary);
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.handoff-chip:hover {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.light-mode .handoff-chip {
+  background: rgba(2, 132, 199, 0.07);
+  border-color: rgba(2, 132, 199, 0.2);
+}
+
+.light-mode .handoff-chip:hover {
+  background: rgba(2, 132, 199, 0.14);
+}
+
+/* ============================================
+   Bespoke Rivulet Cinema / Audio Player
+   ============================================ */
+
+.riv-player {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 25%, rgba(56, 189, 248, 0.12), #07090d 72%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 24px 52px -18px rgba(0, 0, 0, 0.72);
+  margin-bottom: 16px;
+  user-select: none;
+}
+
+.riv-player-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #05070a;
+  cursor: pointer;
+}
+
+.riv-player-stage.is-audio {
+  aspect-ratio: auto;
+  height: 184px;
+  background: radial-gradient(ellipse at 50% 40%, rgba(56, 189, 248, 0.16) 0%, rgba(14, 165, 233, 0.05) 48%, #07090d 100%);
+}
+
+.riv-player-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.riv-player-center-btn {
+  position: absolute;
+  width: 62px;
+  height: 62px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(12, 16, 24, 0.56);
+  backdrop-filter: blur(20px) saturate(1.8);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 28px rgba(0, 0, 0, 0.45);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease, background 0.18s ease;
+}
+
+.riv-player-center-btn:hover {
+  transform: scale(1.08);
+  background: rgba(14, 165, 233, 0.65);
+}
+
+.riv-audio-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 64px;
+}
+
+.riv-audio-bars span {
+  width: 4px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #7dd3fc, #0ea5e9);
+  opacity: 0.45;
+  transition: height 0.18s ease, opacity 0.18s ease;
+}
+
+.riv-audio-bars.playing span {
+  opacity: 0.95;
+  animation: rivWave 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes rivWave {
+  0% { transform: scaleY(0.35); }
+  100% { transform: scaleY(1.15); }
+}
+
+.riv-player-hud {
+  padding: 12px 16px 14px;
+  background: linear-gradient(180deg, rgba(13, 16, 22, 0.82) 0%, rgba(10, 12, 17, 0.96) 100%);
+  backdrop-filter: blur(22px) saturate(1.7);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.riv-scrub-track {
+  position: relative;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.riv-scrub-rail {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: visible;
+  transition: height 0.14s ease;
+}
+
+.riv-scrub-track:hover .riv-scrub-rail {
+  height: 7px;
+}
+
+.riv-scrub-trim-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.28);
+  border-left: 2px solid #38bdf8;
+  border-right: 2px solid #38bdf8;
+  pointer-events: none;
+}
+
+.riv-scrub-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #38bdf8, #0ea5e9);
+  pointer-events: none;
+}
+
+.riv-scrub-thumb {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 99px;
+  background: #fff;
+  border: 2px solid #0ea5e9;
+  transform: translate(-50%, -50%) scale(0.85);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  transition: transform 0.14s ease;
+}
+
+.riv-scrub-track:hover .riv-scrub-thumb {
+  transform: translate(-50%, -50%) scale(1.1);
+}
+
+.riv-scrub-tooltip {
+  position: absolute;
+  bottom: 22px;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.riv-player-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.riv-ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.riv-ctrl-btn {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.riv-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.riv-ctrl-btn.accent {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+
+.riv-ctrl-btn.accent:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #fff;
+}
+
+/* Mini Floating Drop-Zone Pill */
+.mini-drop-pill {
+  position: fixed;
+  bottom: 18px;
+  left: 18px;
+  z-index: 9980;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.mini-drop-pill:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}

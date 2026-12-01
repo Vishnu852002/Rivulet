@@ -8,6 +8,7 @@ import ChangelogModal from './components/ChangelogModal';
 import MediaStudio from './pages/MediaStudio';
 import FileTools from './pages/FileTools';
 import { isTauri, createTauriBridge } from './lib/bridge';
+import { getHandoffActions } from './lib/handoff';
 import Downloader from './pages/Downloader';
 import Queue from './pages/Queue';
 import History from './pages/History';
@@ -112,6 +113,7 @@ export default function App() {
   const [minimizeToTray, setMinimizeToTray] = useState(false);
   const [launchAtStartup, setLaunchAtStartup] = useState(false);
   const [clipboardWatcher, setClipboardWatcher] = useState(true);
+  const [miniDropZone, setMiniDropZone] = useState(false);
   const [smartFolders, setSmartFolders] = useState(false);
   const [autoUpdateEngines, setAutoUpdateEngines] = useState(true);
   const [appUpdateInfo, setAppUpdateInfo] = useState(null);
@@ -202,6 +204,9 @@ export default function App() {
         const clipEnabled = typeof savedClip === 'boolean' ? savedClip : true;
         setClipboardWatcher(clipEnabled);
         window.electronAPI.setClipboardWatcher?.(clipEnabled);
+
+        const savedMiniDrop = await getSetting('miniDropZone');
+        if (typeof savedMiniDrop === 'boolean') setMiniDropZone(savedMiniDrop);
 
         const savedSmartFolders = await getSetting('smartFolders');
         if (typeof savedSmartFolders === 'boolean') setSmartFolders(savedSmartFolders);
@@ -429,6 +434,29 @@ export default function App() {
     setQueue(prev => prev.filter(i => i.queueId !== queueId));
   }, []);
 
+  const handleHandoff = useCallback((filePath, action) => {
+    if (!filePath || !action) return;
+    if (action.target === 'studio') {
+      setExternalStudioFile({
+        filePath,
+        mode: action.mode || 'convert',
+        outputFormat: action.outputFormat,
+      });
+      setActiveTab('studio');
+    } else if (action.target === 'files') {
+      setExternalFiles({
+        paths: [filePath],
+        mode: action.mode || 'img-convert',
+      });
+      setActiveTab('files');
+    }
+  }, []);
+
+  const toggleMiniDropZone = useCallback((enabled) => {
+    setMiniDropZone(enabled);
+    window.electronAPI.storeSet('miniDropZone', enabled);
+  }, []);
+
   // Listen to IPC events (never call addToHistory inside setQueue updater)
   useEffect(() => {
     const offProgress = window.electronAPI.onDownloadProgress((data) => {
@@ -455,8 +483,12 @@ export default function App() {
           : item
       )));
       if (finished) {
+        const firstHandoff = data.filePath ? getHandoffActions(data.filePath, finished.format)[0] : null;
         toast.success(`Completed: ${finished.title || 'Download'}`, {
-          action: data.filePath ? {
+          action: firstHandoff ? {
+            label: firstHandoff.label,
+            onClick: () => handleHandoff(data.filePath, firstHandoff),
+          } : data.filePath ? {
             label: 'Open Folder',
             onClick: () => window.electronAPI.showItemInFolder(data.filePath),
           } : undefined,
@@ -789,6 +821,7 @@ export default function App() {
                 queueItems={queue}
                 onOpenHistory={() => setActiveTab('history')}
                 onOpenSettings={() => setActiveTab('settings')}
+                onHandoff={handleHandoff}
               />
             </div>
             <div style={{ display: activeTab === 'studio' ? 'block' : 'none' }}>
@@ -823,6 +856,7 @@ export default function App() {
                       onPause={pauseDownload}
                       onResume={resumeDownload}
                       onRetry={retryDownload}
+                      onHandoff={handleHandoff}
                       speedUnit={speedUnit}
                     />
                   )}
@@ -832,6 +866,7 @@ export default function App() {
                       onClearHistory={clearHistory}
                       onRemoveItem={removeHistoryItem}
                       onRedownload={handleRedownload}
+                      onHandoff={handleHandoff}
                     />
                   )}
                   {activeTab === 'settings' && (
@@ -858,6 +893,8 @@ export default function App() {
                       onToggleLaunchAtStartup={toggleLaunchAtStartup}
                       clipboardWatcher={clipboardWatcher}
                       onToggleClipboardWatcher={toggleClipboardWatcher}
+                      miniDropZone={miniDropZone}
+                      onToggleMiniDropZone={toggleMiniDropZone}
                       autoUpdateEngines={autoUpdateEngines}
                       onToggleAutoUpdateEngines={toggleAutoUpdateEngines}
                       appUpdateInfo={appUpdateInfo}
@@ -873,6 +910,26 @@ export default function App() {
           </ErrorBoundary>
         </div>
       </main>
+
+      {miniDropZone && (
+        <div
+          className="mini-drop-pill glass-pill"
+          onClick={async () => {
+            const text = await window.electronAPI.readClipboard();
+            if (text && /^https?:\/\//i.test(text.trim())) {
+              setPrefillUrl(text.trim());
+              setActiveTab('downloader');
+            } else {
+              setActiveTab('downloader');
+              toast.info('Drop a file anywhere or copy a URL to fetch');
+            }
+          }}
+          title="Quick Drop / Paste URL"
+        >
+          <DownloadCloud size={15} style={{ color: 'var(--accent)' }} />
+          <span style={{ fontSize: 12, fontWeight: 600 }}>Quick Drop / Paste</span>
+        </div>
+      )}
 
       {activeDownload && activeTab !== 'queue' && (
         <div className="mini-dock" onClick={() => setActiveTab('queue')} title="View Queue">
