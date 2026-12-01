@@ -1,14 +1,16 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   Link2, AlertCircle, Scissors, Download, ClipboardPaste,
-  Settings2, ChevronDown, FolderDown, Sparkles, Film, Folder, ArrowUpRight, Images, Music, FileDown, Wand2, LogIn, Check, Video, Image as ImageIcon, Maximize2, ChevronLeft, ChevronRight, X, ListPlus
+  Settings2, ChevronDown, FolderDown, Sparkles, Film, Folder, ArrowUpRight, Images, Music, FileDown, Wand2, LogIn, Check, Video, Image as ImageIcon, Maximize2, ChevronLeft, ChevronRight, X, ListPlus, Rss, RefreshCw, Trash2
 } from 'lucide-react';
+import { toast } from 'sonner';
 import * as Slider from '@radix-ui/react-slider';
 import { motion, AnimatePresence } from 'motion/react';
 import { BorderBeam } from 'border-beam';
 import RadixSelect from '../components/RadixSelect';
 import VideoPreview from '../components/VideoPreview';
 import AppleCarousel from '../components/AppleCarousel';
+import { getHandoffActions } from '../lib/handoff';
 
 function humanizeError(raw) {
   const msg = String(raw || '');
@@ -160,7 +162,7 @@ const SITE_SESSIONS = [
 export default function Downloader({
   onAddToQueue, onNavigate, downloadFolder, smartFolders = false, speedLimit,
   cookiesBrowser, cookiesFile, onCookiesFileChange, prefillUrl, onClearPrefill,
-  recentHistory = [], allHistory = [], queueItems = [], onOpenHistory, onOpenSettings,
+  recentHistory = [], allHistory = [], queueItems = [], onOpenHistory, onOpenSettings, onHandoff,
 }) {
   const [mode, setMode] = useState('auto');
   const [url, setUrl] = useState('');
@@ -173,6 +175,10 @@ export default function Downloader({
   const [dragOver, setDragOver] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchText, setBatchText] = useState('');
+  const [subsOpen, setSubsOpen] = useState(false);
+  const [subscriptions, setSubscriptions] = useState([]);
+  const [subUrl, setSubUrl] = useState('');
+  const [syncingSubId, setSyncingSubId] = useState(null);
   const [dupConfirm, setDupConfirm] = useState(null);
   const [sessions, setSessions] = useState({ hasFile: false, instagram: false, youtube: false, x: false, tiktok: false, reddit: false });
 
@@ -187,6 +193,85 @@ export default function Downloader({
   const [selectAll, setSelectAll] = useState(true);
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  useEffect(() => {
+    window.electronAPI.storeGet?.('subscriptions').then(saved => {
+      if (Array.isArray(saved)) setSubscriptions(saved);
+    });
+  }, []);
+
+  const saveSubscriptions = (next) => {
+    setSubscriptions(next);
+    window.electronAPI.storeSet?.('subscriptions', next);
+  };
+
+  const handleAddSub = () => {
+    const clean = subUrl.trim();
+    if (!/^https?:\/\//i.test(clean)) {
+      toast.error('Enter a valid channel or playlist URL');
+      return;
+    }
+    if (subscriptions.some(s => s.url === clean)) {
+      toast.info('Already subscribed to this URL');
+      return;
+    }
+    const next = [...subscriptions, { id: `sub_${Date.now()}`, url: clean, title: clean, seenIds: [], lastSync: null }];
+    saveSubscriptions(next);
+    setSubUrl('');
+    toast.success('Channel / playlist added');
+  };
+
+  const handleSyncSub = async (sub) => {
+    setSyncingSubId(sub.id);
+    try {
+      const res = await window.electronAPI.syncSubscription?.({
+        url: sub.url,
+        cookiesBrowser,
+        cookiesFile,
+        limit: 10,
+      });
+      if (!res?.success) {
+        toast.error(res?.error || 'Sync failed');
+        return;
+      }
+      const seen = new Set(sub.seenIds || []);
+      const fresh = (res.items || []).filter(it => (!it.id || !seen.has(it.id)) && !findDuplicate(it.url));
+      fresh.forEach(it => {
+        onAddToQueue({
+          url: it.url,
+          title: it.title || 'Untitled',
+          thumbnail: it.thumbnail || '',
+          format,
+          quality,
+          isPlaylist: false,
+          engine: 'ytdlp',
+          outputDir: downloadFolder,
+          speedLimit,
+          cookiesBrowser,
+          cookiesFile,
+          embedThumbnail,
+        });
+        if (it.id) seen.add(it.id);
+      });
+      const next = subscriptions.map(s => s.id === sub.id ? {
+        ...s,
+        title: res.channelTitle || s.title,
+        seenIds: [...seen].slice(-200),
+        lastSync: new Date().toISOString(),
+      } : s);
+      saveSubscriptions(next);
+      if (fresh.length > 0) {
+        toast.success(`Queued ${fresh.length} new upload${fresh.length === 1 ? '' : 's'} from ${res.channelTitle || 'channel'}`);
+        onNavigate();
+      } else {
+        toast.info(`No new uploads for ${res.channelTitle || 'channel'}`);
+      }
+    } catch (e) {
+      toast.error(e.message || 'Sync failed');
+    } finally {
+      setSyncingSubId(null);
+    }
+  };
   const [embedMetadata, setEmbedMetadata] = useState(true);
   const [subsEnabled, setSubsEnabled] = useState(false);
   const [subsEmbed, setSubsEmbed] = useState(true);
@@ -618,11 +703,19 @@ export default function Downloader({
         </button>
         <button
           className={`btn-icon ${batchOpen ? 'active' : ''}`}
-          onClick={() => setBatchOpen(v => !v)}
+          onClick={() => { setBatchOpen(v => !v); setSubsOpen(false); }}
           title="Batch URL List"
           type="button"
         >
           <ListPlus size={16} />
+        </button>
+        <button
+          className={`btn-icon ${subsOpen ? 'active' : ''}`}
+          onClick={() => { setSubsOpen(v => !v); setBatchOpen(false); }}
+          title="Channel & Playlist Sync"
+          type="button"
+        >
+          <Rss size={16} />
         </button>
         <button
             className="btn btn-secondary btn-sm"
@@ -770,6 +863,73 @@ export default function Downloader({
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
             <VideoPreview metadata={metadata} loading={loading} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {subsOpen && (
+          <motion.div
+            className="surface surface-padded glass-panel"
+            style={{ marginBottom: 16 }}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.16 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span className="section-label" style={{ marginBottom: 0 }}>Channel &amp; Playlist Sync</span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Checks latest 10 uploads and queues only new ones</span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <input
+                className="form-input"
+                type="text"
+                value={subUrl}
+                onChange={e => setSubUrl(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleAddSub()}
+                placeholder="https://www.youtube.com/@channel/videos or playlist URL"
+              />
+              <button type="button" className="btn btn-accent btn-sm" onClick={handleAddSub}>
+                Add
+              </button>
+            </div>
+            {subscriptions.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No saved channels or playlists yet.</div>
+            ) : (
+              <div className="list-stack" style={{ maxHeight: 200, overflowY: 'auto' }}>
+                {subscriptions.map(sub => (
+                  <div key={sub.id} className="list-row" style={{ padding: '8px 12px' }}>
+                    <Rss size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <div className="list-body">
+                      <div className="list-title" style={{ fontSize: 12.5 }}>{sub.title}</div>
+                      <div className="list-meta" style={{ fontSize: 11 }}>
+                        <span>{sub.lastSync ? `Last synced ${new Date(sub.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Never synced'}</span>
+                      </div>
+                    </div>
+                    <div className="list-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={syncingSubId === sub.id}
+                        onClick={() => handleSyncSub(sub)}
+                      >
+                        <RefreshCw size={12} className={syncingSubId === sub.id ? 'spin' : ''} />
+                        {syncingSubId === sub.id ? 'Syncing...' : 'Sync'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        onClick={() => saveSubscriptions(subscriptions.filter(s => s.id !== sub.id))}
+                        title="Remove subscription"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -1014,7 +1174,17 @@ export default function Downloader({
                   {dupConfirm.match?.title || dupConfirm.match?.url}
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+                {dupConfirm.match?.filePath && onHandoff && getHandoffActions(dupConfirm.match.filePath, dupConfirm.match.format).slice(0, 2).map(action => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => onHandoff(dupConfirm.match.filePath, action)}
+                  >
+                    <Sparkles size={13} /> {action.label}
+                  </button>
+                ))}
                 {dupConfirm.match?.filePath && (
                   <button
                     type="button"
@@ -1152,6 +1322,23 @@ export default function Downloader({
                     >
                       {item.title || 'Untitled'}
                     </div>
+                    {item.filePath && onHandoff && (() => {
+                      const handoffs = getHandoffActions(item.filePath, item.format);
+                      return handoffs.length > 0 ? (
+                        <div className="handoff-row">
+                          {handoffs.map(action => (
+                            <button
+                              key={action.id}
+                              type="button"
+                              className="handoff-chip"
+                              onClick={() => onHandoff(item.filePath, action)}
+                            >
+                              <Sparkles size={10} /> {action.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="list-actions">
                     {item.format && <span className="pill">{item.format.toUpperCase()}</span>}

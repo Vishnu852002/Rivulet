@@ -8,13 +8,14 @@ const toLocalImgSrc = (p) => {
 };
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { Image as ImageIcon, FileText, Files, Globe, Folder, ExternalLink, Upload, ArrowRight, Sparkles, ScanText, ShieldCheck, Copy } from 'lucide-react';
+import { Image as ImageIcon, FileText, Files, Globe, Folder, ExternalLink, Upload, ArrowRight, Sparkles, ScanText, ShieldCheck, Copy, Scissors } from 'lucide-react';
 import RadixSelect from '../components/RadixSelect';
 
 const FILE_MODES = [
   { id: 'img-convert', label: 'Image Convert', icon: ImageIcon },
   { id: 'img-pdf', label: 'Images → PDF', icon: FileText },
   { id: 'pdf-merge', label: 'Merge PDFs', icon: Files },
+  { id: 'pdf-split', label: 'Split / Extract PDF', icon: Scissors },
   { id: 'web-pdf', label: 'Webpage → PDF', icon: Globe },
   { id: 'ocr', label: 'Image → Text (OCR)', icon: ScanText },
   { id: 'exif', label: 'Privacy / EXIF Scrub', icon: ShieldCheck },
@@ -34,17 +35,25 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
   const [imgFormat, setImgFormat] = useState('webp');
   const [imgQuality, setImgQuality] = useState('85');
   const [maxWidth, setMaxWidth] = useState('');
+  const [pageRanges, setPageRanges] = useState('1-3');
   const [webUrl, setWebUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [outputPath, setOutputPath] = useState('');
   const [ocrText, setOcrText] = useState('');
 
   useEffect(() => {
-    if (!externalFiles || externalFiles.length === 0) return;
-    const first = externalFiles[0].toLowerCase();
-    if (first.endsWith('.pdf')) setMode('pdf-merge');
-    else setMode('img-convert');
-    setSelectedFiles(externalFiles);
+    if (!externalFiles) return;
+    const isObj = !Array.isArray(externalFiles) && typeof externalFiles === 'object';
+    const paths = isObj ? externalFiles.paths : externalFiles;
+    if (!paths || paths.length === 0) return;
+    if (isObj && externalFiles.mode) {
+      setMode(externalFiles.mode);
+    } else {
+      const first = paths[0].toLowerCase();
+      if (first.endsWith('.pdf')) setMode(paths.length > 1 ? 'pdf-merge' : 'pdf-split');
+      else setMode('img-convert');
+    }
+    setSelectedFiles(paths);
     setOutputPath('');
     setOcrText('');
     onConsumeExternalFiles?.();
@@ -70,17 +79,28 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
     try {
       let res;
       if (mode === 'img-convert') {
-        res = await window.electronAPI.convertImage({
-          inputPath: selectedFiles[0],
-          outputFormat: imgFormat,
-          quality: Number(imgQuality) || 85,
-          maxWidth: Number(maxWidth) || 0,
-          outputDir: downloadFolder || undefined,
-        });
+        let lastPath = '';
+        let okCount = 0;
+        for (const p of selectedFiles) {
+          const r = await window.electronAPI.convertImage({
+            inputPath: p,
+            outputFormat: imgFormat,
+            quality: Number(imgQuality) || 85,
+            maxWidth: Number(maxWidth) || 0,
+            outputDir: downloadFolder || undefined,
+          });
+          if (r?.success) {
+            okCount += 1;
+            lastPath = r.filePath;
+          }
+        }
+        res = okCount > 0 ? { success: true, filePath: lastPath, batchCount: okCount } : { success: false, error: 'Image conversion failed' };
       } else if (mode === 'img-pdf') {
         res = await window.electronAPI.imagesToPdf(selectedFiles, downloadFolder || undefined);
       } else if (mode === 'pdf-merge') {
         res = await window.electronAPI.mergePdfs(selectedFiles, downloadFolder || undefined);
+      } else if (mode === 'pdf-split') {
+        res = await window.electronAPI.splitPdf(selectedFiles[0], pageRanges, downloadFolder || undefined);
       } else if (mode === 'web-pdf') {
         res = await window.electronAPI.webpageToPdf(webUrl, downloadFolder || undefined);
       } else if (mode === 'ocr') {
@@ -92,12 +112,21 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
           return;
         }
       } else if (mode === 'exif') {
-        res = await window.electronAPI.scrubExif?.(selectedFiles[0], downloadFolder || undefined);
+        let lastPath = '';
+        let okCount = 0;
+        for (const p of selectedFiles) {
+          const r = await window.electronAPI.scrubExif?.(p, downloadFolder || undefined);
+          if (r?.success) {
+            okCount += 1;
+            lastPath = r.filePath;
+          }
+        }
+        res = okCount > 0 ? { success: true, filePath: lastPath, batchCount: okCount } : { success: false, error: 'EXIF scrub failed' };
       }
 
       if (res?.success) {
         setOutputPath(res.filePath);
-        toast.success('File saved!', {
+        toast.success(res.batchCount > 1 ? `Processed ${res.batchCount} files!` : 'File saved!', {
           action: {
             label: 'Open Folder',
             onClick: () => window.electronAPI.showItemInFolder(res.filePath),
@@ -175,7 +204,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => pickFiles(mode === 'pdf-merge' ? 'pdf' : mode === 'img-pdf' ? 'pdf-img' : 'single-img')}
+              onClick={() => pickFiles(mode === 'pdf-merge' || mode === 'pdf-split' ? 'pdf' : mode === 'img-pdf' ? 'pdf-img' : mode === 'ocr' ? 'single-img' : 'img')}
               disabled={busy}
             >
               <Upload size={14} /> Choose Files
@@ -274,6 +303,19 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
           </div>
         )}
 
+        {mode === 'pdf-split' && selectedFiles.length > 0 && (
+          <div className="form-field">
+            <label className="form-label">Pages to Extract (e.g. 1-3, 5, 8-10 or "all")</label>
+            <input
+              className="form-input tabular"
+              type="text"
+              value={pageRanges}
+              onChange={e => setPageRanges(e.target.value)}
+              placeholder="1-3, 5"
+            />
+          </div>
+        )}
+
         {ocrText && !busy && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -319,7 +361,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
               disabled={busy || (mode === 'web-pdf' ? !webUrl.trim() : selectedFiles.length === 0)}
               onClick={handleRun}
             >
-              {busy ? 'Working...' : mode === 'img-convert' ? 'Convert Image' : mode === 'img-pdf' ? 'Create PDF' : mode === 'pdf-merge' ? 'Merge PDFs' : mode === 'ocr' ? 'Extract Text' : mode === 'exif' ? 'Scrub Metadata' : 'Save Webpage as PDF'}
+              {busy ? 'Working...' : mode === 'img-convert' ? (selectedFiles.length > 1 ? `Convert ${selectedFiles.length} Images` : 'Convert Image') : mode === 'img-pdf' ? 'Create PDF' : mode === 'pdf-merge' ? 'Merge PDFs' : mode === 'pdf-split' ? 'Extract PDF Pages' : mode === 'ocr' ? 'Extract Text' : mode === 'exif' ? (selectedFiles.length > 1 ? `Scrub ${selectedFiles.length} Images` : 'Scrub Metadata') : 'Save Webpage as PDF'}
             </button>
         </div>
       </div>

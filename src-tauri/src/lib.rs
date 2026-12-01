@@ -1275,6 +1275,7 @@ struct StudioOpts {
     target_size_mb: Option<f64>,
     trim_start: Option<String>,
     trim_end: Option<String>,
+    trim_silence: Option<bool>,
     output_dir: Option<String>,
 }
 
@@ -1303,7 +1304,15 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
         return Ok(json!({ "success": false, "error": "Input file does not exist." }));
     }
     let mode = options.mode.unwrap_or_else(|| "convert".into());
-    let ext = if mode == "compress" { "mp4".into() } else { options.output_format.unwrap_or_else(|| "mp4".into()) };
+    let inp_ext = inp.extension().and_then(|s| s.to_str()).unwrap_or("mp4").to_lowercase();
+    let ext = if mode == "compress" {
+        "mp4".into()
+    } else if mode == "normalize" {
+        let requested = options.output_format.unwrap_or_else(|| "same".into());
+        if requested == "same" || requested.is_empty() { inp_ext } else { requested }
+    } else {
+        options.output_format.unwrap_or_else(|| "mp4".into())
+    };
     let stem = inp.file_stem().and_then(|s| s.to_str()).unwrap_or("media");
     let out_dir = options.output_dir.filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| inp.parent().unwrap_or(Path::new(".")).to_path_buf());
     let out_path = out_dir.join(format!("{}_{}.{}", stem, mode, ext));
@@ -1320,6 +1329,21 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
         let dur = if total_dur > 0.0 { total_dur } else { 60.0 };
         let v_kbps = (((mb * 8192.0) / dur) as i64 - 128).max(150);
         args.extend(["-c:v".into(), "libx264".into(), "-b:v".into(), format!("{}k", v_kbps), "-preset".into(), "fast".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]);
+    } else if mode == "normalize" {
+        let mut af = String::from("loudnorm=I=-16:TP=-1.5:LRA=11");
+        if options.trim_silence.unwrap_or(false) {
+            af = format!("silenceremove=start_periods=1:start_silence=0.15:start_threshold=-45dB,{}", af);
+        }
+        let is_video = matches!(ext.as_str(), "mp4" | "mkv" | "webm" | "mov" | "avi");
+        if is_video {
+            args.extend(["-c:v".into(), "copy".into(), "-af".into(), af, "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
+        } else {
+            args.extend(["-vn".into(), "-af".into(), af]);
+            if ext == "mp3" { args.extend(["-c:a".into(), "libmp3lame".into(), "-q:a".into(), "0".into()]); }
+            else if ext == "flac" { args.extend(["-c:a".into(), "flac".into()]); }
+            else if ext == "wav" { args.extend(["-c:a".into(), "pcm_s16le".into()]); }
+            else { args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]); }
+        }
     } else if ext == "mp3" {
         args.extend(["-vn".into(), "-c:a".into(), "libmp3lame".into(), "-q:a".into(), "0".into()]);
     } else if ext == "gif" {
@@ -1505,6 +1529,72 @@ fn get_cookie_sessions(app: AppHandle, cookies_file: Option<String>, cookies_bro
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncSubOpts {
+    url: String,
+    cookies_browser: Option<String>,
+    cookies_file: Option<String>,
+    limit: Option<u32>,
+}
+
+#[tauri::command]
+async fn sync_subscription(app: AppHandle, options: SyncSubOpts) -> Result<Value, String> {
+    let ytdlp = bin_path(&app, "yt-dlp.exe");
+    let clean = options.url.trim().to_string();
+    if !clean.starts_with("http://") && !clean.starts_with("https://") {
+        return Ok(json!({ "success": false, "error": "Invalid subscription URL" }));
+    }
+    let limit = options.limit.unwrap_or(10).clamp(1, 50).to_string();
+    let mut args = vec![
+        "--flat-playlist".into(),
+        "--dump-single-json".into(),
+        "--no-warnings".into(),
+        "--playlist-end".into(),
+        limit,
+    ];
+    if let Some(cf) = &options.cookies_file {
+        if !cf.trim().is_empty() && Path::new(cf).exists() {
+            args.push("--cookies".into());
+            args.push(cf.clone());
+        }
+    } else if let Some(cb) = &options.cookies_browser {
+        if !cb.trim().is_empty() && cb != "none" {
+            args.push("--cookies-from-browser".into());
+            args.push(cb.clone());
+        }
+    }
+    args.push(clean);
+
+    let out = tauri::async_runtime::spawn_blocking(move || hidden_cmd(&ytdlp).args(&args).output())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Ok(json!({ "success": false, "error": if err.is_empty() { "Failed to fetch channel/playlist".into() } else { err } }));
+    }
+
+    let raw = String::from_utf8_lossy(&out.stdout);
+    let parsed: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    let title = parsed.get("title").and_then(|v| v.as_str()).unwrap_or("Channel / Playlist").to_string();
+    let entries = parsed.get("entries").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut items = Vec::new();
+    for e in entries {
+        let id = e.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let item_url = e.get("url").and_then(|v| v.as_str())
+            .or_else(|| e.get("webpage_url").and_then(|v| v.as_str()))
+            .map(|s| if s.starts_with("http") { s.to_string() } else if !id.is_empty() { format!("https://www.youtube.com/watch?v={}", id) } else { String::new() })
+            .unwrap_or_default();
+        if item_url.is_empty() { continue; }
+        let item_title = e.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled").to_string();
+        let thumb = e.get("thumbnails").and_then(|t| t.as_array()).and_then(|a| a.last()).and_then(|x| x.get("url")).and_then(|u| u.as_str()).unwrap_or("").to_string();
+        items.push(json!({ "id": id, "url": item_url, "title": item_title, "thumbnail": thumb }));
+    }
+    Ok(json!({ "success": true, "channelTitle": title, "items": items }))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let clip_flag = Arc::new(AtomicBool::new(true));
@@ -1679,6 +1769,7 @@ pub fn run() {
             set_clipboard_watcher,
             get_cookie_sessions,
             webpage_to_pdf,
+            sync_subscription,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rivulet Tauri application");
