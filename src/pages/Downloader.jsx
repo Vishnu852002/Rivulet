@@ -7,9 +7,12 @@ import { toast } from 'sonner';
 import * as Slider from '@radix-ui/react-slider';
 import { motion, AnimatePresence } from 'motion/react';
 import { BorderBeam } from 'border-beam';
+import { SegmentedControl } from 'glisse';
 import RadixSelect from '../components/RadixSelect';
 import VideoPreview from '../components/VideoPreview';
 import AppleCarousel from '../components/AppleCarousel';
+import PageHeader from '../components/PageHeader';
+import SurfaceCard from '../components/SurfaceCard';
 import { getHandoffActions } from '../lib/handoff';
 
 function humanizeError(raw) {
@@ -60,10 +63,28 @@ function humanizeError(raw) {
       raw: msg,
     };
   }
+  if (low.includes('requested format is not available') || low.includes('no video formats')) {
+    return {
+      title: 'Video quality or format unavailable',
+      desc: 'This video is not available in the selected quality (or may be a live stream / restricted). Try switching to Best MP4 or MP3.',
+      needsLogin: false,
+      canSkipCookies: false,
+      raw: msg,
+    };
+  }
+  if (low.includes('not a bot') || low.includes('confirm you')) {
+    return {
+      title: 'Site asked for a quick verification',
+      desc: 'YouTube wants a signed-in browser session for this link. Pick your browser in Cookie Settings or sign in below.',
+      needsLogin: true,
+      canSkipCookies: false,
+      raw: msg,
+    };
+  }
   if (low.includes('unavailable') || low.includes('removed') || low.includes('404')) {
     return {
-      title: 'Post unavailable',
-      desc: 'This link may have been deleted, expired, or set to private.',
+      title: 'Video or post unavailable',
+      desc: 'This link may have been deleted, made private, or blocked in your region.',
       needsLogin: false,
       canSkipCookies: false,
       raw: msg,
@@ -80,10 +101,10 @@ function humanizeError(raw) {
 
 const MODES = [
   { id: 'auto', label: 'Auto', icon: Wand2, placeholder: 'Paste any URL (YouTube, Instagram, X, Spotify, .zip, magnet)...', hint: 'Automatically routes your link to the right engine' },
-  { id: 'video', label: 'Video & Audio', icon: Film, placeholder: 'Paste YouTube, Reels, TikTok, X video, or SoundCloud URL...', hint: 'Powered by yt-dlp + ffmpeg' },
-  { id: 'images', label: 'Images & Galleries', icon: Images, placeholder: 'Paste Instagram post, X photo thread, Reddit gallery, or Pixiv URL...', hint: 'Powered by gallery-dl' },
+  { id: 'video', label: 'Video', icon: Film, placeholder: 'Paste YouTube, Reels, TikTok, X video, or SoundCloud URL...', hint: 'Powered by yt-dlp + ffmpeg' },
+  { id: 'images', label: 'Images', icon: Images, placeholder: 'Paste Instagram post, X photo thread, Reddit gallery, or Pixiv URL...', hint: 'Powered by gallery-dl' },
   { id: 'music', label: 'Music', icon: Music, placeholder: 'Paste Spotify track, album, or playlist URL...', hint: 'Powered by spotDL (MP3 / FLAC + album art)' },
-  { id: 'file', label: 'Files & Magnets', icon: FileDown, placeholder: 'Paste direct file URL (.zip, .iso, .pdf, .exe) or magnet:? link...', hint: 'Powered by aria2c (16x multi-connection)' },
+  { id: 'file', label: 'Files', icon: FileDown, placeholder: 'Paste direct file URL (.zip, .iso, .pdf, .exe) or magnet:? link...', hint: 'Powered by aria2c (16x multi-connection)' },
 ];
 
 const MUSIC_PRESETS = [
@@ -180,10 +201,11 @@ export default function Downloader({
   const [subUrl, setSubUrl] = useState('');
   const [syncingSubId, setSyncingSubId] = useState(null);
   const [dupConfirm, setDupConfirm] = useState(null);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const [sessions, setSessions] = useState({ hasFile: false, instagram: false, youtube: false, x: false, tiktok: false, reddit: false });
 
   const [format, setFormat] = useState('mp4');
-  const [quality, setQuality] = useState('1080');
+  const [quality, setQuality] = useState('best');
   const [embedThumbnail, setEmbedThumbnail] = useState(true);
 
   const [trimOpen, setTrimOpen] = useState(false);
@@ -245,7 +267,7 @@ export default function Downloader({
           quality,
           isPlaylist: false,
           engine: 'ytdlp',
-          outputDir: downloadFolder,
+          outputDir: resolveOutputDir(downloadFolder, 'ytdlp', isAudio),
           speedLimit,
           cookiesBrowser,
           cookiesFile,
@@ -497,32 +519,43 @@ export default function Downloader({
           ...advanced,
         });
       });
-    } else if (metadata.type === 'gallery' && Array.isArray(metadata.items) && metadata.items.length > 1 && selectedGallery.length < metadata.items.length) {
-      const folder = useDefaultFolder && downloadFolder
-        ? resolveOutputDir(downloadFolder, 'gallery-dl', false)
-        : await window.electronAPI.selectFolder();
-      if (!folder) return;
+    } else if (metadata.type === 'gallery' && Array.isArray(metadata.items) && metadata.items.length > 1 && useDefaultFolder && downloadFolder) {
+      const folder = resolveOutputDir(downloadFolder, 'gallery-dl', false);
+      const sep = folder.includes('\\') ? '\\' : '/';
+      const rawTitle = (metadata.title && metadata.title !== 'Image / Gallery Post' ? metadata.title : metadata.uploader || 'Gallery');
+      const safeStem = rawTitle.replace(/[<>:"/\\|?*\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 64) || 'Gallery';
       selectedGallery.forEach(idx => {
         const item = metadata.items[idx];
         if (!item?.url) return;
+        const ext = item.ext || (item.isVideo ? 'mp4' : 'jpg');
         onAddToQueue({
           engine: 'aria2c',
           url: item.url,
-          title: `${metadata.uploader || 'Gallery'} — ${item.label}`,
+          title: `${safeStem} (${idx + 1})`,
           thumbnail: item.thumbnail,
-          format: item.isVideo ? 'mp4' : 'jpg',
-          quality: null,
+          format: ext,
+          quality: item.isVideo ? 'Original' : 'Photo',
           outputDir: folder,
+          outputPath: `${folder}${sep}${safeStem}_${idx + 1}.${ext}`,
         });
       });
     } else if (useDefaultFolder && downloadFolder) {
+      const isGallery = engine === 'gallery-dl' || metadata.type === 'gallery';
+      const galleryHasVideo = isGallery && metadata.items?.some(i => i.isVideo);
+      const itemFormat = isGallery
+        ? (metadata.items?.[0]?.ext || (galleryHasVideo ? 'mp4' : 'jpg'))
+        : format;
+      const itemQuality = isGallery
+        ? (galleryHasVideo ? 'Original' : 'Photo')
+        : (isAudio ? null : quality);
+
       onAddToQueue({
         engine,
         url: targetUrl,
         title: metadata.title,
         thumbnail: metadata.thumbnail,
-        format,
-        quality: isAudio ? null : quality,
+        format: itemFormat,
+        quality: itemQuality,
         outputDir: resolveOutputDir(downloadFolder, engine, isAudio),
         embedThumbnail: format === 'mp3' ? embedThumbnail : false,
         trimStart: trimStart || null,
@@ -530,8 +563,16 @@ export default function Downloader({
         ...advanced,
       });
     } else {
+      const isGallery = engine === 'gallery-dl' || metadata.type === 'gallery';
+      const galleryHasVideo = isGallery && metadata.items?.some(i => i.isVideo);
+      const itemFormat = isGallery
+        ? (metadata.items?.[0]?.ext || (galleryHasVideo ? 'mp4' : 'jpg'))
+        : format;
+      const itemQuality = isGallery
+        ? (galleryHasVideo ? 'Original' : 'Photo')
+        : (isAudio ? null : quality);
       const safeTitle = (metadata.title || 'video').replace(/[<>:"/\\|?*]/g, '_');
-      const savePath = await window.electronAPI.selectSaveFile({ defaultPath: `${safeTitle}.${format}` });
+      const savePath = await window.electronAPI.selectSaveFile({ defaultPath: `${safeTitle}.${itemFormat}` });
       if (!savePath) return;
 
       onAddToQueue({
@@ -539,8 +580,8 @@ export default function Downloader({
         url: metadata.url || url.trim(),
         title: metadata.title,
         thumbnail: metadata.thumbnail,
-        format,
-        quality: isAudio ? null : quality,
+        format: itemFormat,
+        quality: itemQuality,
         outputPath: savePath,
         embedThumbnail: format === 'mp3' ? embedThumbnail : false,
         trimStart: trimStart || null,
@@ -635,39 +676,32 @@ export default function Downloader({
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Download</h1>
-          <p className="page-subtitle">{MODES.find(m => m.id === mode)?.hint}</p>
-        </div>
+      <PageHeader
+        title="Download"
+        subtitle={MODES.find(m => m.id === mode)?.hint}
+      />
+
+      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+        <SegmentedControl
+          size="md"
+          style={{ '--lg-tab-width': '98px' }}
+          value={mode}
+          onValueChange={setMode}
+          items={MODES.map(m => {
+            const Icon = m.icon;
+            return {
+              value: m.id,
+              label: (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+                  <Icon size={14} /> {m.label}
+                </span>
+              ),
+            };
+          })}
+        />
       </div>
 
-      {/* Mode Sections (Motion Primitives spring switcher) */}
-      <div className="mode-bar">
-        {MODES.map(m => {
-          const Icon = m.icon;
-          const active = mode === m.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setMode(m.id)}
-              className={`mode-btn ${active ? 'active' : ''}`}
-            >
-              {active && (
-                <motion.span
-                  layoutId="downloader-mode-pill"
-                  className="mode-active-pill"
-                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                />
-              )}
-              <Icon size={14} /> {m.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* URL Input wrapped in libraries.dev/beam BorderBeam */}
+      <div style={{ marginBottom: 16 }}>
       <BorderBeam colorVariant="ice" size="md" active={true} duration={loading ? 1.4 : 4.2} borderRadius={14}>
       <div
         className={`url-bar ${dragOver ? 'drag-over' : ''} ${loading ? 'is-fetching' : ''}`}
@@ -727,6 +761,7 @@ export default function Downloader({
           </button>
       </div>
       </BorderBeam>
+      </div>
 
       {batchOpen && (
         <div className="surface" style={{ marginTop: 12, padding: 14 }}>
@@ -870,7 +905,7 @@ export default function Downloader({
       <AnimatePresence>
         {subsOpen && (
           <motion.div
-            className="surface surface-padded glass-panel"
+            className="surface surface-padded"
             style={{ marginBottom: 16 }}
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
@@ -1230,74 +1265,80 @@ export default function Downloader({
 
       {!metadata && !loading && !error && (
         <>
-        <div className="surface" style={{ padding: '14px 16px', marginTop: 6 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 10, flexWrap: 'wrap' }}>
-            <span className="section-label" style={{ marginBottom: 0 }}>Site Sessions</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {cookiesBrowser && cookiesBrowser !== 'none' && (() => {
-                const b = sessions.browser;
-                if (b?.locked) {
-                  return (
-                    <span className="pill pill-warning" title="Close this browser or use Sign in below so Rivulet can read cookies">
-                      {cookiesBrowser}: Locked (close browser or Sign in)
-                    </span>
-                  );
-                }
-                if (b?.readable) {
-                  return (
-                    <span className="pill pill-success" title="Browser cookie database is readable">
-                      Browser: {cookiesBrowser} (Active)
-                    </span>
-                  );
-                }
-                if (b && !b.installed) {
-                  return (
-                    <span className="pill pill-error" title="Could not find this browser's profile">
-                      Browser: {cookiesBrowser} (Not found)
-                    </span>
-                  );
-                }
-                return <span className="pill">Browser: {cookiesBrowser}</span>;
-              })()}
-              {smartFolders && (
-                <span className="pill pill-accent" title="Smart output subfolders enabled">Smart Folders On</span>
+        <SurfaceCard style={{ padding: '10px 14px', marginTop: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              {cookiesBrowser && cookiesBrowser !== 'none' ? (
+                sessions.browser?.locked ? (
+                  <span style={{ color: 'var(--warning)', fontWeight: 500 }}>
+                    ● {cookiesBrowser} locked (close browser or sign in)
+                  </span>
+                ) : sessions.browser?.readable ? (
+                  <span style={{ color: 'var(--success)', fontWeight: 500 }}>
+                    ● {cookiesBrowser} cookies active
+                  </span>
+                ) : (
+                  <span>● {cookiesBrowser} cookies</span>
+                )
+              ) : (
+                <span>● Public mode</span>
               )}
-              <button type="button" className="btn btn-ghost btn-sm" onClick={refreshSessions} title="Re-check active logins">
-                Refresh
+              {smartFolders && (
+                <span style={{ color: 'var(--text-muted)' }}>· Smart Folders</span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSessionsOpen(!sessionsOpen)}
+              >
+                Sites ({SITE_SESSIONS.length})
+                <ChevronDown size={13} style={{ transform: sessionsOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.18s ease' }} />
               </button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenSettings}>
                 Cookie Settings
               </button>
             </div>
           </div>
-          <div className="session-strip">
-            {SITE_SESSIONS.map(site => {
-              const active = Boolean(sessions[site.id]);
-              const viaBrowser = !active && cookiesBrowser && cookiesBrowser !== 'none' && sessions.browser?.readable;
-              return (
-                <button
-                  key={site.id}
-                  type="button"
-                  className={`session-pill ${active || viaBrowser ? 'active' : ''}`}
-                  onClick={() => signInSite(site.url)}
-                  title={
-                    active
-                      ? `${site.label} session saved in Rivulet — click to refresh`
-                      : viaBrowser
-                        ? `Using ${cookiesBrowser} cookies (click to save a direct Rivulet sign-in)`
-                        : `Sign in to ${site.label}`
-                  }
-                >
-                  <span className="session-dot" />
-                  <span>{site.label}</span>
-                  <span style={{ fontSize: 11, opacity: 0.75 }}>
-                    {active ? 'Signed in' : viaBrowser ? `Via ${cookiesBrowser}` : 'Sign in'}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+
+          {sessionsOpen && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+                gap: 8,
+                marginTop: 10,
+                paddingTop: 10,
+                borderTop: '1px solid var(--border)',
+              }}
+            >
+              {SITE_SESSIONS.map(site => {
+                const active = Boolean(sessions[site.id]);
+                const viaBrowser = !active && cookiesBrowser && cookiesBrowser !== 'none' && sessions.browser?.readable;
+                return (
+                  <button
+                    key={site.id}
+                    type="button"
+                    className={`session-pill ${active || viaBrowser ? 'active' : ''}`}
+                    style={{ justifyContent: 'center', width: '100%' }}
+                    onClick={() => signInSite(site.url)}
+                    title={
+                      active
+                        ? `${site.label} session saved — click to refresh`
+                        : viaBrowser
+                          ? `Using ${cookiesBrowser} cookies`
+                          : `Sign in to ${site.label}`
+                    }
+                  >
+                    <span className="session-dot" />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{site.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </SurfaceCard>
 
         {recentHistory.length > 0 && (
           <div style={{ marginTop: 22 }}>

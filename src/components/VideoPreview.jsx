@@ -1,5 +1,6 @@
 import React from 'react';
 import { Film, User, ListVideo, Images, FileDown, Music } from 'lucide-react';
+import SurfaceCard from './SurfaceCard';
 
 function formatDuration(seconds) {
   if (!seconds || seconds <= 0) return '';
@@ -13,13 +14,13 @@ function formatDuration(seconds) {
 export default function VideoPreview({ metadata, loading }) {
   if (loading) {
     return (
-      <div className="preview-card">
+      <SurfaceCard style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 16 }}>
         <div className="skeleton" style={{ width: 192, height: 108, borderRadius: 10, flexShrink: 0 }} />
         <div style={{ flex: 1 }}>
           <div className="skeleton" style={{ width: '78%', height: 18, marginBottom: 10 }} />
           <div className="skeleton" style={{ width: '42%', height: 14 }} />
         </div>
-      </div>
+      </SurfaceCard>
     );
   }
 
@@ -36,7 +37,7 @@ export default function VideoPreview({ metadata, loading }) {
   const durationStr = formatDuration(metadata.duration);
 
   return (
-    <div className="preview-card">
+    <SurfaceCard className="preview-card" style={{ position: 'relative', overflow: 'hidden', marginBottom: 16 }}>
       {metadata.thumbnail && (
         <div
           className="preview-backdrop"
@@ -92,6 +93,6 @@ export default function VideoPreview({ metadata, loading }) {
           )}
         </div>
       </div>
-    </div>
+    </SurfaceCard>
   );
 }

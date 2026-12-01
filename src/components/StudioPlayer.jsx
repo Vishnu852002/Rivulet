@@ -2,8 +2,9 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import {
   Play, Pause, Volume2, VolumeX, Maximize2, RotateCcw, RotateCw,
-  Scissors, Music, Gauge,
+  Scissors, Music, Gauge, Repeat, PictureInPicture2,
 } from 'lucide-react';
+import { Glass } from 'glisse';
 import { isTauri } from '../lib/bridge';
 
 const AUDIO_EXTS = ['mp3', 'm4a', 'flac', 'wav', 'opus', 'aac', 'ogg'];
@@ -42,10 +43,14 @@ export default function StudioPlayer({
   const [duration, setDuration] = useState(0);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(0.9);
+  const [loop, setLoop] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hudVisible, setHudVisible] = useState(true);
   const [speedIdx, setSpeedIdx] = useState(1);
   const [hoverInfo, setHoverInfo] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  const idleTimerRef = useRef(null);
 
   const ext = (fileName || filePath || '').split('.').pop()?.toLowerCase() || '';
   const isAudio = AUDIO_EXTS.includes(ext);
@@ -103,31 +108,124 @@ export default function StudioPlayer({
     if (mediaRef.current) mediaRef.current.playbackRate = SPEEDS[next];
   };
 
-  const toggleMute = () => {
+  const toggleMute = useCallback(() => {
     const el = mediaRef.current;
     if (!el) return;
-    el.muted = !muted;
-    setMuted(!muted);
-  };
+    if (muted || volume === 0) {
+      const nextVol = volume > 0 ? volume : 0.8;
+      el.muted = false;
+      el.volume = nextVol;
+      setMuted(false);
+      setVolume(nextVol);
+    } else {
+      el.muted = true;
+      setMuted(true);
+    }
+  }, [muted, volume]);
 
-  const handleVolume = (val) => {
-    const v = Number(val);
+  const handleVolume = useCallback((val) => {
+    const v = Math.max(0, Math.min(1, Number(val)));
     setVolume(v);
     if (mediaRef.current) {
       mediaRef.current.volume = v;
-      if (v > 0 && muted) {
-        mediaRef.current.muted = false;
-        setMuted(false);
-      }
+      mediaRef.current.muted = v === 0;
     }
-  };
+    setMuted(v === 0);
+  }, []);
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = useCallback(() => {
     const el = wrapRef.current;
     if (!el) return;
     if (document.fullscreenElement) document.exitFullscreen?.();
     else el.requestFullscreen?.();
-  };
+  }, []);
+
+  const togglePiP = useCallback(async () => {
+    const el = mediaRef.current;
+    if (!el || isAudio) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (el.requestPictureInPicture) {
+        await el.requestPictureInPicture();
+      }
+    } catch {}
+  }, [isAudio]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      setHudVisible(true);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const bumpHud = useCallback(() => {
+    setHudVisible(true);
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    if (isFullscreen && playing) {
+      idleTimerRef.current = setTimeout(() => setHudVisible(false), 2200);
+    }
+  }, [isFullscreen, playing]);
+
+  useEffect(() => {
+    if (!isFullscreen || !playing) {
+      setHudVisible(true);
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    } else {
+      bumpHud();
+    }
+    return () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
+  }, [isFullscreen, playing, bumpHud]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!filePath) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      const key = e.key.toLowerCase();
+      if (e.code === 'Space' || key === 'k') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekTo(currentTime - 5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekTo(currentTime + 5);
+      } else if (key === 'j') {
+        e.preventDefault();
+        seekTo(currentTime - 10);
+      } else if (key === 'l') {
+        e.preventDefault();
+        seekTo(currentTime + 10);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        handleVolume(volume + 0.1);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        handleVolume(volume - 0.1);
+      } else if (key === 'm') {
+        e.preventDefault();
+        toggleMute();
+      } else if (key === 'f' && !isAudio) {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (key === 'i' && onSetTrimStart) {
+        e.preventDefault();
+        onSetTrimStart(currentTime);
+      } else if (key === 'o' && onSetTrimEnd) {
+        e.preventDefault();
+        onSetTrimEnd(currentTime);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [filePath, currentTime, volume, isAudio, togglePlay, seekTo, handleVolume, toggleMute, toggleFullscreen, onSetTrimStart, onSetTrimEnd]);
 
   const pct = duration > 0 ? (currentTime / duration) * 100 : 0;
   const trimLeftPct = duration > 0 && trimStartSec > 0 ? Math.min(100, (trimStartSec / duration) * 100) : 0;
@@ -135,7 +233,12 @@ export default function StudioPlayer({
   const showTrimBand = duration > 0 && (trimStartSec > 0 || (trimEndSec > 0 && trimEndSec < duration - 0.5));
 
   return (
-    <div ref={wrapRef} className="riv-player">
+    <div
+      ref={wrapRef}
+      className="riv-player"
+      onMouseMove={bumpHud}
+      style={isFullscreen && !hudVisible ? { cursor: 'none' } : undefined}
+    >
       <div
         className={`riv-player-stage ${isAudio ? 'is-audio' : ''}`}
         onClick={togglePlay}
@@ -145,8 +248,11 @@ export default function StudioPlayer({
           <audio
             ref={mediaRef}
             src={src}
+            loop={loop}
             preload="metadata"
             onLoadedMetadata={(e) => {
+              e.currentTarget.volume = volume;
+              e.currentTarget.muted = muted;
               const d = e.currentTarget.duration || 0;
               setDuration(d);
               onDurationDetected?.(d);
@@ -160,8 +266,11 @@ export default function StudioPlayer({
             ref={mediaRef}
             className="riv-player-video"
             src={src}
+            loop={loop}
             preload="metadata"
             onLoadedMetadata={(e) => {
+              e.currentTarget.volume = volume;
+              e.currentTarget.muted = muted;
               const d = e.currentTarget.duration || 0;
               setDuration(d);
               onDurationDetected?.(d);
@@ -195,19 +304,29 @@ export default function StudioPlayer({
         )}
 
         {!mediaError && (!playing || !isAudio) && (
-          <button
-            type="button"
+          <Glass
+            variant="clear"
+            interactive
             className="riv-player-center-btn"
-            style={{ opacity: playing ? 0 : 1, pointerEvents: playing ? 'none' : 'auto' }}
+            style={{ opacity: playing ? 0 : 1, pointerEvents: playing ? 'none' : 'auto', borderRadius: 99 }}
             onClick={(e) => { e.stopPropagation(); togglePlay(); }}
             aria-label={playing ? 'Pause' : 'Play'}
           >
             {playing ? <Pause size={24} /> : <Play size={24} style={{ marginLeft: 3 }} />}
-          </button>
+          </Glass>
         )}
       </div>
 
-      <div className="riv-player-hud">
+      <Glass
+        variant="regular"
+        className="riv-player-hud"
+        style={{
+          borderRadius: 0,
+          opacity: hudVisible ? 1 : 0,
+          transition: 'opacity 0.25s ease',
+          pointerEvents: hudVisible ? 'auto' : 'none',
+        }}
+      >
         <div
           ref={scrubRef}
           className="riv-scrub-track"
@@ -274,30 +393,97 @@ export default function StudioPlayer({
                 <Scissors size={12} /> Out
               </button>
             )}
+            <button
+              type="button"
+              className={`riv-ctrl-btn ${loop ? 'accent' : ''}`}
+              onClick={() => setLoop(!loop)}
+              title="Loop playback"
+            >
+              <Repeat size={12} />
+            </button>
             <button type="button" className="riv-ctrl-btn" onClick={cycleSpeed} title="Playback Speed">
               <Gauge size={12} /> {SPEEDS[speedIdx]}x
             </button>
-            <button type="button" className="riv-ctrl-btn" onClick={toggleMute} title={muted ? 'Unmute' : 'Mute'}>
+            <button type="button" className="riv-ctrl-btn" onClick={toggleMute} title={muted ? 'Unmute (M)' : 'Mute (M)'}>
               {muted || volume === 0 ? <VolumeX size={13} /> : <Volume2 size={13} />}
             </button>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={muted ? 0 : volume}
-              onChange={(e) => handleVolume(e.target.value)}
-              style={{ width: 58, accentColor: '#38bdf8', cursor: 'pointer' }}
-              aria-label="Volume"
-            />
+            <div
+              style={{
+                position: 'relative',
+                width: 84,
+                height: 22,
+                display: 'flex',
+                alignItems: 'center',
+                flexShrink: 0,
+              }}
+              title={`Volume: ${Math.round((muted ? 0 : volume) * 100)}%`}
+            >
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  height: 5,
+                  borderRadius: 999,
+                  background: 'rgba(255, 255, 255, 0.2)',
+                  overflow: 'visible',
+                  pointerEvents: 'none',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.round((muted ? 0 : volume) * 100)}%`,
+                    height: '100%',
+                    borderRadius: 999,
+                    background: '#38bdf8',
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '50%',
+                    left: `${Math.round((muted ? 0 : volume) * 100)}%`,
+                    width: 12,
+                    height: 12,
+                    borderRadius: 999,
+                    background: '#ffffff',
+                    boxShadow: '0 1px 4px rgba(0, 0, 0, 0.4)',
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={muted ? 0 : volume}
+                onChange={(e) => handleVolume(e.target.value)}
+                onInput={(e) => handleVolume(e.target.value)}
+                aria-label="Volume"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  opacity: 0,
+                  cursor: 'pointer',
+                  margin: 0,
+                }}
+              />
+            </div>
             {!isAudio && (
-              <button type="button" className="riv-ctrl-btn" onClick={toggleFullscreen} title="Fullscreen">
-                <Maximize2 size={13} />
-              </button>
+              <>
+                <button type="button" className="riv-ctrl-btn" onClick={togglePiP} title="Picture-in-Picture">
+                  <PictureInPicture2 size={13} />
+                </button>
+                <button type="button" className="riv-ctrl-btn" onClick={toggleFullscreen} title="Fullscreen (F)">
+                  <Maximize2 size={13} />
+                </button>
+              </>
             )}
           </div>
         </div>
-      </div>
+      </Glass>
     </div>
   );
 }

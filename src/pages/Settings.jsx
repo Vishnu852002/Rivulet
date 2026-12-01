@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Moon, Sun, RefreshCw, AlertCircle, CheckCircle, Folder, FileKey2, X, LogIn, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import RadixSelect from '../components/RadixSelect';
+import PageHeader from '../components/PageHeader';
 import InfiniteSlider from '../components/InfiniteSlider';
 
 const BROWSERS = [
@@ -30,6 +31,7 @@ export default function Settings({
   autoUpdateEngines = true, onToggleAutoUpdateEngines,
   appUpdateInfo = null, onCheckAppUpdate, onInstallAppUpdate,
   onOpenChangelog,
+  onOpenSetup,
   onUpdateStatusChange,
 }) {
   const [ytdlpVersion, setYtdlpVersion] = useState('Loading...');
@@ -163,12 +165,10 @@ export default function Settings({
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Storage, cookies, bandwidth, and engine updates</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Settings"
+        subtitle="Storage, cookies, bandwidth, and engine updates"
+      />
 
       <div className="section-label">General & Storage</div>
       <div className="surface" style={{ marginBottom: 20 }}>
@@ -509,6 +509,11 @@ export default function Settings({
             ) : (
               <button className="btn btn-secondary btn-sm" onClick={onCheckAppUpdate} type="button">
                 <RefreshCw size={13} /> Check App Update
+              </button>
+            )}
+            {onOpenSetup && (
+              <button className="btn btn-secondary btn-sm" onClick={onOpenSetup} type="button">
+                Setup Guide
               </button>
             )}
             <button className="btn btn-secondary btn-sm" onClick={onOpenChangelog} type="button">

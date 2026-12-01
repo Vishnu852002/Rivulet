@@ -6,14 +6,16 @@ import {
   Clapperboard, FileVideo, Scissors, Minimize2, RefreshCw, Folder,
   ExternalLink, X, ArrowRight, Volume2, Layers, Plus, CheckCircle2, AlertCircle,
 } from 'lucide-react';
+import { SegmentedControl, Button } from 'glisse';
 import RadixSelect from '../components/RadixSelect';
 import StudioPlayer from '../components/StudioPlayer';
+import PageHeader from '../components/PageHeader';
 
 const STUDIO_MODES = [
-  { id: 'convert', label: 'Convert Format', icon: RefreshCw },
-  { id: 'compress', label: 'Compress to Size', icon: Minimize2 },
+  { id: 'convert', label: 'Convert', icon: RefreshCw },
+  { id: 'compress', label: 'Compress', icon: Minimize2 },
   { id: 'trim', label: 'Trim / Cut', icon: Scissors },
-  { id: 'normalize', label: 'Normalize Audio', icon: Volume2 },
+  { id: 'normalize', label: 'Normalize', icon: Volume2 },
 ];
 
 const OUTPUT_FORMATS = [
@@ -194,60 +196,53 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Media Studio</h1>
-          <p className="page-subtitle">Preview, trim, normalize, compress, or batch-process with bundled ffmpeg</p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-secondary btn-sm" onClick={handlePickBatch} type="button" disabled={running}>
-            <Layers size={14} /> Batch Files
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Media Studio"
+        subtitle="Preview, trim, normalize, compress, or batch-process with bundled ffmpeg"
+      />
 
-      <div className="mode-bar">
-        {STUDIO_MODES.map(m => {
-          const Icon = m.icon;
-          const active = mode === m.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setMode(m.id)}
-              className={`mode-btn ${active ? 'active' : ''}`}
-            >
-              {active && (
-                <motion.span
-                  layoutId="studio-mode-pill"
-                  className="mode-active-pill"
-                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                />
-              )}
-              <Icon size={14} /> {m.label}
-            </button>
-          );
-        })}
+      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}>
+        <SegmentedControl
+          size="md"
+          style={{ '--lg-tab-width': '112px' }}
+          value={mode}
+          onValueChange={setMode}
+          items={STUDIO_MODES.map(m => {
+            const Icon = m.icon;
+            return {
+              value: m.id,
+              label: (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+                  <Icon size={14} /> {m.label}
+                </span>
+              ),
+            };
+          })}
+        />
       </div>
 
       {!hasSelection ? (
-        <div className="empty-dropzone glass-panel" style={{ padding: '42px 24px' }}>
-          <Clapperboard size={26} style={{ color: 'var(--accent)', marginBottom: 10 }} />
-          <div className="empty-title">Choose a video, audio track, or batch</div>
-          <div className="empty-sub">
-            100% offline with ffmpeg.exe — preview clips, normalize audio loudness, shrink for Discord, or batch convert.
-          </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button className="btn btn-accent" onClick={handlePickFile} type="button">
-              <FileVideo size={15} /> Select Media File
-            </button>
-            <button className="btn btn-secondary" onClick={handlePickBatch} type="button">
-              <Layers size={15} /> Select Batch
-            </button>
+        <div className="riv-player" style={{ marginBottom: 0 }}>
+          <div className="riv-player-stage" style={{ cursor: 'default', flexDirection: 'column', gap: 14, padding: '32px 24px', textAlign: 'center' }}>
+            <Clapperboard size={30} style={{ color: 'var(--accent)' }} />
+            <div>
+              <div className="empty-title" style={{ color: '#f1f5f9', marginBottom: 4 }}>Rivulet Media Player &amp; Studio</div>
+              <div className="empty-sub" style={{ maxWidth: 420, margin: '0 auto' }}>
+                Preview videos &amp; audio, scrub to set In/Out trim points, normalize loudness, or batch-compress with FFmpeg.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <Button variant="filled" size="md" onClick={handlePickFile} icon={<FileVideo size={15} />}>
+                Select Media File
+              </Button>
+              <Button variant="glass" size="md" onClick={handlePickBatch} icon={<Layers size={15} />}>
+                Select Batch
+              </Button>
+            </div>
           </div>
         </div>
       ) : (
-        <div className="surface surface-padded glass-panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="surface surface-padded" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {file && (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
