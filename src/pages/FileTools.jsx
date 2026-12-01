@@ -9,16 +9,18 @@ const toLocalImgSrc = (p) => {
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { Image as ImageIcon, FileText, Files, Globe, Folder, ExternalLink, Upload, ArrowRight, Sparkles, ScanText, ShieldCheck, Copy, Scissors } from 'lucide-react';
+import { SegmentedControl } from 'glisse';
 import RadixSelect from '../components/RadixSelect';
+import PageHeader from '../components/PageHeader';
 
 const FILE_MODES = [
-  { id: 'img-convert', label: 'Image Convert', icon: ImageIcon },
-  { id: 'img-pdf', label: 'Images → PDF', icon: FileText },
-  { id: 'pdf-merge', label: 'Merge PDFs', icon: Files },
-  { id: 'pdf-split', label: 'Split / Extract PDF', icon: Scissors },
-  { id: 'web-pdf', label: 'Webpage → PDF', icon: Globe },
-  { id: 'ocr', label: 'Image → Text (OCR)', icon: ScanText },
-  { id: 'exif', label: 'Privacy / EXIF Scrub', icon: ShieldCheck },
+  { id: 'img-convert', label: 'Convert', icon: ImageIcon },
+  { id: 'img-pdf', label: 'Img → PDF', icon: FileText },
+  { id: 'pdf-merge', label: 'Merge PDF', icon: Files },
+  { id: 'pdf-split', label: 'Split PDF', icon: Scissors },
+  { id: 'web-pdf', label: 'Web → PDF', icon: Globe },
+  { id: 'ocr', label: 'Scan OCR', icon: ScanText },
+  { id: 'exif', label: 'EXIF Scrub', icon: ShieldCheck },
 ];
 
 const IMG_FORMATS = [
@@ -144,35 +146,29 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Files &amp; Docs</h1>
-          <p className="page-subtitle">Convert images, combine PDFs, or save webpages as clean PDFs</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Files & Docs"
+        subtitle="Convert images, combine PDFs, or save webpages as clean PDFs"
+      />
 
-      <div className="mode-bar">
-        {FILE_MODES.map(m => {
-          const Icon = m.icon;
-          const active = mode === m.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => { setMode(m.id); setSelectedFiles([]); setOutputPath(''); setOcrText(''); }}
-              className={`mode-btn ${active ? 'active' : ''}`}
-            >
-              {active && (
-                <motion.span
-                  layoutId="files-mode-pill"
-                  className="mode-active-pill"
-                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                />
-              )}
-              <Icon size={14} /> {m.label}
-            </button>
-          );
-        })}
+      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}>
+        <SegmentedControl
+          size="md"
+          style={{ '--lg-tab-width': '108px' }}
+          value={mode}
+          onValueChange={(v) => { setMode(v); setSelectedFiles([]); setOutputPath(''); setOcrText(''); }}
+          items={FILE_MODES.map(m => {
+            const Icon = m.icon;
+            return {
+              value: m.id,
+              label: (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+                  <Icon size={14} /> {m.label}
+                </span>
+              ),
+            };
+          })}
+        />
       </div>
 
       <div className="surface surface-padded" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

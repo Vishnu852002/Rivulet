@@ -15,7 +15,15 @@ const STATUS_PILLS = {
 export default function QueueItem({ item, onCancel, onRemove, onPause, onResume, onRetry, onHandoff, speedUnit }) {
   const status = STATUS_PILLS[item.status] || STATUS_PILLS.waiting;
   const isAudio = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'opus'].includes(item.format);
+  const isImage = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes((item.format || '').toLowerCase())
+    || /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(item.filePath || '');
   const handoffs = item.status === 'done' && item.filePath ? getHandoffActions(item.filePath, item.format) : [];
+
+  const openInApp = () => {
+    if (item.status === 'done' && item.filePath && onHandoff) {
+      onHandoff(item.filePath, isImage ? { target: 'files', mode: 'img-convert' } : { target: 'studio', mode: 'convert' });
+    }
+  };
 
   return (
     <motion.div
@@ -29,24 +37,30 @@ export default function QueueItem({ item, onCancel, onRemove, onPause, onResume,
           className="list-thumb"
           src={item.thumbnail}
           alt=""
+          onClick={openInApp}
+          style={{ cursor: item.status === 'done' && item.filePath ? 'pointer' : 'default' }}
           onError={e => { e.target.style.display = 'none'; }}
         />
       ) : (
-        <div className="list-thumb"><Film size={18} /></div>
+        <div className="list-thumb" onClick={openInApp} style={{ cursor: item.status === 'done' && item.filePath ? 'pointer' : 'default' }}>
+          <Film size={18} />
+        </div>
       )}
 
       <div className="list-body">
         <div
-          className="list-title clickable"
-          onClick={() => item.url && window.electronAPI.openExternal(item.url)}
-          title={item.url}
+          className={`list-title ${item.status === 'done' && item.filePath ? 'clickable' : ''}`}
+          onClick={openInApp}
+          title={item.status === 'done' && item.filePath ? 'Open in Rivulet' : item.title}
         >
           {item.title || 'Untitled'}
         </div>
         <div className="list-meta">
           <span className="pill">{item.format?.toUpperCase() || 'MP4'}</span>
           {item.quality && item.quality !== 'best' && !isAudio && (
-            <span className="tabular">{item.quality}p</span>
+            <span className="tabular">
+              {/^\d+$/.test(String(item.quality)) ? `${item.quality}p` : item.quality}
+            </span>
           )}
           <span className={status.cls}>{status.label}</span>
         </div>

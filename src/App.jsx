@@ -2,9 +2,15 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { DownloadCloud, List, History as HistoryIcon, Settings as SettingsIcon, Search, Clapperboard, FileText, Minus, Square, X } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Toaster, toast } from 'sonner';
+import 'sonner/dist/styles.css';
+import 'glisse/styles.css';
+import { Glass, SegmentedControl } from 'glisse';
 import { motion, AnimatePresence } from 'motion/react';
 import CommandPalette from './components/CommandPalette';
 import ChangelogModal from './components/ChangelogModal';
+import SetupWizardModal from './components/SetupWizardModal';
+import SoftAurora from './components/reactbits/SoftAurora';
+import GradualBlur from './components/reactbits/GradualBlur';
 import MediaStudio from './pages/MediaStudio';
 import FileTools from './pages/FileTools';
 import { isTauri, createTauriBridge } from './lib/bridge';
@@ -114,14 +120,17 @@ export default function App() {
   const [launchAtStartup, setLaunchAtStartup] = useState(false);
   const [clipboardWatcher, setClipboardWatcher] = useState(true);
   const [miniDropZone, setMiniDropZone] = useState(false);
-  const [smartFolders, setSmartFolders] = useState(false);
+  const [smartFolders, setSmartFolders] = useState(true);
   const [autoUpdateEngines, setAutoUpdateEngines] = useState(true);
   const [appUpdateInfo, setAppUpdateInfo] = useState(null);
   const [externalStudioFile, setExternalStudioFile] = useState(null);
   const [externalFiles, setExternalFiles] = useState(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [appVersion, setAppVersion] = useState('1.1.0');
+  const [navMinimized, setNavMinimized] = useState(false);
+  const lastScrollTopRef = useRef(0);
 
   const routeExternalFiles = useCallback((paths) => {
     const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
@@ -142,6 +151,7 @@ export default function App() {
   queueRef.current = queue;
   const hydratedRef = useRef(false);
   const lastClipRef = useRef('');
+  const handledProcessIdsRef = useRef(new Set());
 
   // Load persisted state on mount (single batch IPC + deferred background update checks)
   useEffect(() => {
@@ -161,12 +171,18 @@ export default function App() {
         const savedTheme = (await getSetting('theme')) || 'dark';
         setTheme(savedTheme);
         document.documentElement.classList.toggle('light-mode', savedTheme === 'light');
+        document.documentElement.setAttribute('data-theme', savedTheme);
         document.documentElement.style.background = savedTheme === 'light' ? '#f4f6fa' : '#0b0f17';
         document.body.classList.toggle('light-mode', savedTheme === 'light');
         window.electronAPI.setTitleBarTheme(savedTheme);
 
         const savedFolder = await getSetting('downloadFolder');
-        if (savedFolder) setDownloadFolder(savedFolder);
+        if (savedFolder) {
+          setDownloadFolder(savedFolder);
+        } else {
+          const defaultDl = await window.electronAPI.getDownloadsDir?.();
+          if (defaultDl) setDownloadFolder(defaultDl);
+        }
 
         const savedHistory = await getSetting('history');
         if (Array.isArray(savedHistory)) setHistory(savedHistory);
@@ -209,7 +225,11 @@ export default function App() {
         if (typeof savedMiniDrop === 'boolean') setMiniDropZone(savedMiniDrop);
 
         const savedSmartFolders = await getSetting('smartFolders');
-        if (typeof savedSmartFolders === 'boolean') setSmartFolders(savedSmartFolders);
+        const smartEnabled = typeof savedSmartFolders === 'boolean' ? savedSmartFolders : true;
+        setSmartFolders(smartEnabled);
+        if (typeof savedSmartFolders !== 'boolean') {
+          window.electronAPI.storeSet('smartFolders', true);
+        }
 
         const savedAutoUpdate = await getSetting('autoUpdateEngines');
         shouldAutoUpdate = typeof savedAutoUpdate === 'boolean' ? savedAutoUpdate : true;
@@ -221,8 +241,13 @@ export default function App() {
           routeExternalFiles([launchFile]);
         }
 
+        const setupDone = await getSetting('setupCompleted_v210');
         const lastSeen = await getSetting('lastSeenVersion');
-        if (lastSeen !== appVer) {
+        if (!setupDone) {
+          setSetupOpen(true);
+          window.electronAPI.storeSet('setupCompleted_v210', true);
+          window.electronAPI.storeSet('lastSeenVersion', appVer);
+        } else if (lastSeen !== appVer) {
           setChangelogOpen(true);
           window.electronAPI.storeSet('lastSeenVersion', appVer);
         }
@@ -298,6 +323,7 @@ export default function App() {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
     document.documentElement.classList.toggle('light-mode', next === 'light');
+    document.documentElement.setAttribute('data-theme', next);
     document.documentElement.style.background = next === 'light' ? '#f4f6fa' : '#0b0f17';
     document.body.classList.toggle('light-mode', next === 'light');
     window.electronAPI.storeSet('theme', next);
@@ -476,14 +502,23 @@ export default function App() {
     });
 
     const offComplete = window.electronAPI.onDownloadComplete((data) => {
+      if (data?.id && handledProcessIdsRef.current.has(`done:${data.id}`)) return;
+      if (data?.id) handledProcessIdsRef.current.add(`done:${data.id}`);
+
       const finished = queueRef.current.find(i => i.processId === data.id);
+      const extMatch = String(data.filePath || '').match(/\.([a-z0-9]{2,5})$/i);
+      const realExt = extMatch ? extMatch[1].toLowerCase() : null;
+      const resolvedFormat = realExt && ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'flac', 'wav', 'opus'].includes(realExt)
+        ? realExt
+        : finished?.format;
+
       setQueue(prev => prev.map(item => (
         item.processId === data.id
-          ? { ...item, status: 'done', progress: 100, filePath: data.filePath }
+          ? { ...item, status: 'done', progress: 100, filePath: data.filePath, format: resolvedFormat || item.format }
           : item
       )));
       if (finished) {
-        const firstHandoff = data.filePath ? getHandoffActions(data.filePath, finished.format)[0] : null;
+        const firstHandoff = data.filePath ? getHandoffActions(data.filePath, resolvedFormat)[0] : null;
         toast.success(`Completed: ${finished.title || 'Download'}`, {
           action: firstHandoff ? {
             label: firstHandoff.label,
@@ -502,7 +537,7 @@ export default function App() {
         addToHistory({
           title: finished.title,
           thumbnail: finished.thumbnail,
-          format: finished.format,
+          format: resolvedFormat,
           url: finished.url,
           filePath: data.filePath,
         });
@@ -517,6 +552,7 @@ export default function App() {
       if (low.includes('permission denied') || low.includes('access is denied') || low.includes('eperm')) return 'Windows blocked saving to that folder. Try choosing your Downloads folder.';
       if (low.includes('401') || low.includes('403') || low.includes('login') || low.includes('sign in') || low.includes('private')) return 'This site requires you to sign in first (see Site Sessions).';
       if (low.includes('404') || low.includes('not found') || low.includes('unavailable')) return 'This post or video is no longer available.';
+      if (low.includes('requested format') || low.includes('list-formats') || low.includes('no video formats')) return 'This video format is unavailable right now. Try Best MP4 or update yt-dlp in Settings.';
       if (low.includes('timed out') || low.includes('connection') || low.includes('reset')) return 'Network connection dropped while downloading. Click Retry to try again.';
       return msg || 'Download failed';
     };
@@ -528,6 +564,8 @@ export default function App() {
     };
 
     const offError = window.electronAPI.onDownloadError((data) => {
+      if (data?.id && handledProcessIdsRef.current.has(`err:${data.id}`)) return;
+      if (data?.id) handledProcessIdsRef.current.add(`err:${data.id}`);
       const target = queueRef.current.find(i => i.processId === data.id);
       if (target && (target.retries || 0) < 1 && isTransientError(data.message)) {
         toast.info(`Connection hiccup — retrying ${target.title || 'download'}...`);
@@ -737,36 +775,6 @@ export default function App() {
           <span className="brand-name">Rivulet</span>
         </div>
 
-        <nav className="nav-segmented" aria-label="Primary">
-          {NAV_ITEMS.map(item => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                id={`nav-${item.id}`}
-                className={`nav-tab ${activeTab === item.id ? 'active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
-              >
-                {activeTab === item.id && (
-                  <motion.span
-                    layoutId="topbar-active-pill"
-                    className="nav-active-pill"
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                  />
-                )}
-                <Icon size={14} />
-                <span>{item.label}</span>
-                {item.id === 'queue' && activeQueueCount > 0 && (
-                  <span className="nav-count">{activeQueueCount}</span>
-                )}
-                {item.id === 'settings' && updateAvailable && (
-                  <span className="nav-dot" title="yt-dlp update available" />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, WebkitAppRegion: 'no-drag' }}>
           <button
             type="button"
@@ -787,20 +795,37 @@ export default function App() {
         </div>
       </header>
 
-      <main className="main-workspace">
-        <div className="rivulet-waves" aria-hidden="true">
-          <svg viewBox="0 0 1440 220" preserveAspectRatio="none" style={{ width: '100%', height: '100%' }}>
-            <defs>
-              <linearGradient id="riv-wave-grad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="rgba(56,189,248,0.0)" />
-                <stop offset="50%" stopColor="rgba(56,189,248,0.16)" />
-                <stop offset="100%" stopColor="rgba(56,189,248,0.0)" />
-              </linearGradient>
-            </defs>
-            <path fill="none" stroke="url(#riv-wave-grad)" strokeWidth="1.2" d="M0,70 C280,130 560,10 880,80 C1140,135 1300,45 1440,65" />
-            <path fill="none" stroke="url(#riv-wave-grad)" strokeWidth="1" d="M0,115 C340,45 620,165 960,95 C1200,50 1340,120 1440,100" />
-            <path fill="none" stroke="url(#riv-wave-grad)" strokeWidth="0.8" d="M0,155 C320,190 660,70 1020,135 C1240,170 1350,120 1440,140" />
-          </svg>
+      <main
+        className="main-workspace"
+        onScroll={(e) => {
+          const st = e.currentTarget.scrollTop;
+          const prev = lastScrollTopRef.current;
+          if (st > prev + 10 && st > 40) setNavMinimized(true);
+          else if (st < prev - 8 || st <= 20) setNavMinimized(false);
+          lastScrollTopRef.current = st;
+        }}
+      >
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            pointerEvents: 'none',
+            zIndex: 0,
+          }}
+        >
+          <SoftAurora
+            color1="#0284c7"
+            color2="#38bdf8"
+            speed={0.4}
+            brightness={0.65}
+            bandHeight={0.55}
+            bandSpread={1.1}
+            opacity={theme === 'light' ? 0.28 : 0.44}
+            lightMode={theme === 'light'}
+            enableMouseInteraction={false}
+            clickPulse={false}
+          />
         </div>
         <div className="page-container">
           <ErrorBoundary>
@@ -901,6 +926,7 @@ export default function App() {
                       onCheckAppUpdate={handleCheckAppUpdate}
                       onInstallAppUpdate={handleInstallAppUpdate}
                       onOpenChangelog={() => setChangelogOpen(true)}
+                      onOpenSetup={() => setSetupOpen(true)}
                       onUpdateStatusChange={(avail) => setUpdateAvailable(avail)}
                     />
                   )}
@@ -911,25 +937,68 @@ export default function App() {
         </div>
       </main>
 
-      {miniDropZone && (
-        <div
-          className="mini-drop-pill glass-pill"
-          onClick={async () => {
-            const text = await window.electronAPI.readClipboard();
-            if (text && /^https?:\/\//i.test(text.trim())) {
-              setPrefillUrl(text.trim());
-              setActiveTab('downloader');
-            } else {
-              setActiveTab('downloader');
-              toast.info('Drop a file anywhere or copy a URL to fetch');
-            }
+      <GradualBlur
+        position="bottom"
+        target="page"
+        height="4.5rem"
+        strength={1.4}
+        layers={6}
+        zIndex={50}
+      />
+
+      <div
+        className={`bottom-nav-dock ${navMinimized ? 'is-minimized' : ''}`}
+        onMouseEnter={() => setNavMinimized(false)}
+      >
+        <SegmentedControl
+          size="lg"
+          style={{ '--lg-tab-width': '104px' }}
+          value={activeTab}
+          onValueChange={(tab) => {
+            setActiveTab(tab);
+            setNavMinimized(false);
           }}
-          title="Quick Drop / Paste URL"
-        >
-          <DownloadCloud size={15} style={{ color: 'var(--accent)' }} />
-          <span style={{ fontSize: 12, fontWeight: 600 }}>Quick Drop / Paste</span>
-        </div>
-      )}
+          items={NAV_ITEMS.map(item => {
+            const Icon = item.icon;
+            return {
+              value: item.id,
+              label: (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+                  <Icon size={14} />
+                  <span>{item.label}</span>
+                  {item.id === 'queue' && activeQueueCount > 0 && (
+                    <span className="nav-count">{activeQueueCount}</span>
+                  )}
+                  {item.id === 'settings' && updateAvailable && (
+                    <span className="nav-dot" title="Update available" />
+                  )}
+                </span>
+              ),
+            };
+          })}
+        />
+        {miniDropZone && (
+          <Glass
+            variant="regular"
+            interactive
+            className="dock-action-pill"
+            onClick={async () => {
+              const text = await window.electronAPI.readClipboard();
+              if (text && /^https?:\/\//i.test(text.trim())) {
+                setPrefillUrl(text.trim());
+                setActiveTab('downloader');
+              } else {
+                setActiveTab('downloader');
+                toast.info('Drop a file anywhere or copy a URL to fetch');
+              }
+            }}
+            title="Quick Drop / Paste URL"
+          >
+            <DownloadCloud size={15} style={{ color: 'var(--accent)' }} />
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Quick Drop</span>
+          </Glass>
+        )}
+      </div>
 
       {activeDownload && activeTab !== 'queue' && (
         <div className="mini-dock" onClick={() => setActiveTab('queue')} title="View Queue">
@@ -978,6 +1047,25 @@ export default function App() {
         </div>
       )}
       <ChangelogModal open={changelogOpen} version={appVersion} onClose={() => setChangelogOpen(false)} />
+      <SetupWizardModal
+        open={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        downloadFolder={downloadFolder}
+        onDownloadFolderChange={(folder) => {
+          setDownloadFolder(folder);
+          window.electronAPI.storeSet('downloadFolder', folder);
+        }}
+        smartFolders={smartFolders}
+        onToggleSmartFolders={toggleSmartFolders}
+        cookiesBrowser={cookiesBrowser}
+        onCookiesBrowserChange={changeCookiesBrowser}
+        clipboardWatcher={clipboardWatcher}
+        onToggleClipboardWatcher={toggleClipboardWatcher}
+        miniDropZone={miniDropZone}
+        onToggleMiniDropZone={toggleMiniDropZone}
+        autoUpdateEngines={autoUpdateEngines}
+        onToggleAutoUpdateEngines={toggleAutoUpdateEngines}
+      />
       <CommandPalette
         open={cmdOpen}
         onOpenChange={setCmdOpen}

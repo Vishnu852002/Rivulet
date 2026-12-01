@@ -11,26 +11,28 @@ export function isTauri() {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
 }
 
+function safeListen(eventName, cb) {
+  let cancelled = false;
+  let unlisten = null;
+  listen(eventName, (e) => cb(e.payload)).then((u) => {
+    if (cancelled) u();
+    else unlisten = u;
+  });
+  return () => {
+    cancelled = true;
+    if (unlisten) unlisten();
+  };
+}
+
 export function createTauriBridge() {
   return {
     fetchMetadata: (url, options) => invoke('fetch_metadata', { url, options }),
     startDownload: (options) => invoke('start_download', { options }),
     cancelDownload: (id) => invoke('cancel_download', { id }),
-    onDownloadProgress: (cb) => {
-      let unlisten = () => {};
-      listen('ytdlp:download-progress', (e) => cb(e.payload)).then(u => { unlisten = u; });
-      return () => unlisten();
-    },
-    onDownloadComplete: (cb) => {
-      let unlisten = () => {};
-      listen('ytdlp:download-complete', (e) => cb(e.payload)).then(u => { unlisten = u; });
-      return () => unlisten();
-    },
-    onDownloadError: (cb) => {
-      let unlisten = () => {};
-      listen('ytdlp:download-error', (e) => cb(e.payload)).then(u => { unlisten = u; });
-      return () => unlisten();
-    },
+    getDownloadsDir: () => invoke('get_downloads_dir'),
+    onDownloadProgress: (cb) => safeListen('ytdlp:download-progress', cb),
+    onDownloadComplete: (cb) => safeListen('ytdlp:download-complete', cb),
+    onDownloadError: (cb) => safeListen('ytdlp:download-error', cb),
 
     getEngineStatus: () => invoke('get_engine_status'),
     getYtdlpVersion: () => invoke('get_ytdlp_version'),
@@ -45,11 +47,7 @@ export function createTauriBridge() {
     selectMediaFile: () => invoke('select_media_file'),
     runStudioTask: (options) => invoke('run_studio_task', { options }),
     cancelStudioTask: () => invoke('cancel_studio_task'),
-    onStudioProgress: (cb) => {
-      let unlisten = () => {};
-      listen('studio:progress', (e) => cb(e.payload)).then(u => { unlisten = u; });
-      return () => unlisten();
-    },
+    onStudioProgress: (cb) => safeListen('studio:progress', cb),
 
     selectMultipleFiles: () => invoke('select_multiple_files'),
     convertImage: (options) => invoke('convert_image', { options }),
@@ -200,27 +198,22 @@ export function createTauriBridge() {
       }
     },
     setClipboardWatcher: (enabled) => invoke('set_clipboard_watcher', { enabled }),
-    onClipboardUrl: (cb) => {
-      let unlisten = () => {};
-      listen('clipboard:url', (e) => cb(e.payload)).then(u => { unlisten = u; });
-      return () => unlisten();
-    },
-    onAppOpenFile: (cb) => {
-      let unlisten = () => {};
-      listen('app:open-file', (e) => cb(e.payload)).then(u => { unlisten = u; });
-      return () => unlisten();
-    },
-    onTrayPaste: (cb) => {
-      let unlisten = () => {};
-      listen('tray:paste', () => cb()).then(u => { unlisten = u; });
-      return () => unlisten();
-    },
+    onClipboardUrl: (cb) => safeListen('clipboard:url', cb),
+    onAppOpenFile: (cb) => safeListen('app:open-file', cb),
+    onTrayPaste: (cb) => safeListen('tray:paste', () => cb()),
     onFileDrop: (cb) => {
-      let unlisten = () => {};
+      let cancelled = false;
+      let unlisten = null;
       getCurrentWebviewWindow().onDragDropEvent((event) => {
         cb(event.payload);
-      }).then(u => { unlisten = u; });
-      return () => unlisten();
+      }).then((u) => {
+        if (cancelled) u();
+        else unlisten = u;
+      });
+      return () => {
+        cancelled = true;
+        if (unlisten) unlisten();
+      };
     },
     getCookieSessions: (cookiesFile, cookiesBrowser) => invoke('get_cookie_sessions', {
       cookiesFile: cookiesFile || null,

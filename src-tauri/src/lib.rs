@@ -364,7 +364,14 @@ async fn fetch_metadata(app: AppHandle, url: String, options: Option<FetchOpts>)
 
     // Try yt-dlp
     let ytdlp_bin = bin_path(&app, "yt-dlp.exe");
-    let mut args = vec!["--dump-json".into(), "--flat-playlist".into(), "--no-warnings".into()];
+    let mut args = vec![
+        "--dump-json".into(),
+        "--flat-playlist".into(),
+        "--no-warnings".into(),
+        "--ignore-no-formats-error".into(),
+        "--js-runtimes".into(), "node".into(),
+        "--remote-components".into(), "ejs:github".into(),
+    ];
     append_cookies(&mut args, &c_file, &c_browser, &clean);
     args.push(clean.clone());
 
@@ -384,6 +391,18 @@ async fn fetch_metadata(app: AppHandle, url: String, options: Option<FetchOpts>)
 
             if entries.len() == 1 {
                 let info = &entries[0];
+                let has_formats = info
+                    .get("formats")
+                    .and_then(|v| v.as_array())
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false)
+                    || info.get("url").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
+                if !has_formats && mode == "auto" {
+                    let g = fetch_gallery_meta(&app, &clean, &c_file, &c_browser);
+                    if g.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
+                        return g;
+                    }
+                }
                 return json!({
                     "success": true,
                     "data": {
@@ -426,6 +445,12 @@ async fn fetch_metadata(app: AppHandle, url: String, options: Option<FetchOpts>)
                         "url": clean
                     }
                 });
+            }
+            if mode == "auto" && (lower.contains("x.com/") || lower.contains("twitter.com/") || lower.contains("instagram.com/") || lower.contains("reddit.com/")) {
+                let g = fetch_gallery_meta(&app, &clean, &c_file, &c_browser);
+                if g.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    return g;
+                }
             }
             json!({ "success": false, "error": "Could not read video metadata." })
         }
@@ -512,6 +537,7 @@ fn fetch_gallery_meta(app: &AppHandle, url: &str, c_file: &str, c_browser: &str)
                                 "url": item_url,
                                 "thumbnail": item_thumb,
                                 "isVideo": is_video,
+                                "ext": if ext.is_empty() { if is_video { "mp4".to_string() } else { "jpg".to_string() } } else { ext },
                                 "label": format!("{} {}", if is_video { "Video" } else { "Photo" }, count),
                                 "filename": fname
                             }));
@@ -549,6 +575,7 @@ fn fetch_gallery_meta(app: &AppHandle, url: &str, c_file: &str, c_browser: &str)
 struct DownloadOpts {
     engine: Option<String>,
     url: String,
+    title: Option<String>,
     format: Option<String>,
     quality: Option<String>,
     output_dir: Option<String>,
@@ -574,7 +601,36 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
     let _ = fs::create_dir_all(&dl_dir);
 
     let (bin, args) = if engine == "gallery-dl" {
-        let mut a = vec!["-D".into(), dl_dir.clone()];
+        let mut out_dir = dl_dir.clone();
+        let mut fname_fmt: Option<String> = None;
+        if let Some(op) = &options.output_path {
+            let p = Path::new(op);
+            if let Some(parent) = p.parent() {
+                out_dir = parent.to_string_lossy().to_string();
+            }
+            if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                if !stem.is_empty() {
+                    fname_fmt = Some(format!("{}.{{extension}}", stem));
+                }
+            }
+        } else if let Some(t) = &options.title {
+            let cleaned: String = t
+                .chars()
+                .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { ' ' })
+                .collect();
+            let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+            let truncated: String = collapsed.chars().take(70).collect();
+            let stem = truncated.trim();
+            if !stem.is_empty() {
+                fname_fmt = Some(format!("{}_{{num}}.{{extension}}", stem));
+            }
+        }
+        let _ = fs::create_dir_all(&out_dir);
+        let mut a = vec!["--windows-filenames".into(), "-D".into(), out_dir];
+        if let Some(fmt) = fname_fmt {
+            a.push("-f".into());
+            a.push(fmt);
+        }
         append_cookies(
             &mut a,
             options.cookies_file.as_deref().unwrap_or(""),
@@ -627,6 +683,9 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
         let ffmpeg = bin_path(&app, "ffmpeg.exe").to_string_lossy().to_string();
         let mut a = vec![
             "--ffmpeg-location".into(), ffmpeg,
+            "-N".into(), "8".into(),
+            "--js-runtimes".into(), "node".into(),
+            "--remote-components".into(), "ejs:github".into(),
             "--no-warnings".into(),
             "--newline".into(),
             "--progress-template".into(),
@@ -661,10 +720,10 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
             _ => {
                 if qual != "best" {
                     a.push("-f".into());
-                    a.push(format!("bestvideo[height<={}][ext=mp4]+bestaudio[ext=m4a]/best[height<={}]/best", qual, qual));
+                    a.push(format!("bestvideo[height<={}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={}]+bestaudio/best[height<={}]/bv*+ba/b", qual, qual, qual));
                 } else {
                     a.push("-f".into());
-                    a.push("bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best".into());
+                    a.push("bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/bv*+ba/b".into());
                 }
                 a.push("--merge-output-format".into());
                 a.push("mp4".into());
@@ -701,6 +760,7 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
     match cmd.spawn() {
         Ok(mut child) => {
             let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
             let app_clone = app.clone();
             let out_fallback = options.output_path.clone().unwrap_or(dl_dir);
 
@@ -708,6 +768,21 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
                 let mut map = state.procs.lock().unwrap();
                 map.insert(id, child);
             }
+
+            let err_buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            let err_buf_clone = err_buf.clone();
+            let err_handle = std::thread::spawn(move || {
+                if let Some(err) = stderr {
+                    let reader = BufReader::new(err);
+                    for line in reader.lines().map_while(Result::ok) {
+                        let t = line.trim().to_string();
+                        if !t.is_empty() {
+                            let mut guard = err_buf_clone.lock().unwrap();
+                            *guard = t;
+                        }
+                    }
+                }
+            });
 
             std::thread::spawn(move || {
                 let mut last_file = out_fallback;
@@ -732,10 +807,17 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
                             last_file = trimmed[idx + 12..].trim().replace('"', "");
                         } else if let Some(idx) = trimmed.find("Merging formats into") {
                             last_file = trimmed[idx + 20..].trim().replace('"', "");
+                        } else if engine == "gallery-dl" {
+                            let candidate = trimmed.trim_start_matches('#').trim().trim_matches('"');
+                            if !candidate.is_empty() && Path::new(candidate).is_file() {
+                                last_file = candidate.to_string();
+                            }
                         }
                     }
                 }
 
+                let _ = err_handle.join();
+                let last_err = err_buf.lock().unwrap().clone();
                 let state_ref = app_clone.state::<AppState>();
                 let child_opt = state_ref.procs.lock().unwrap().remove(&id);
                 if let Some(mut c) = child_opt {
@@ -744,7 +826,12 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
                             let _ = app_clone.emit("ytdlp:download-complete", json!({ "id": id, "filePath": last_file }));
                         }
                         _ => {
-                            let _ = app_clone.emit("ytdlp:download-error", json!({ "id": id, "message": "Download failed or was cancelled." }));
+                            let msg = if last_err.is_empty() {
+                                "Download failed or was cancelled.".to_string()
+                            } else {
+                                last_err
+                            };
+                            let _ = app_clone.emit("ytdlp:download-error", json!({ "id": id, "message": msg }));
                         }
                     }
                 }
@@ -1056,9 +1143,26 @@ fn open_path(file_path: String) {
 }
 
 #[tauri::command]
-fn show_item_in_folder(file_path: String) {
+fn show_item_in_folder(file_path: String) -> Value {
+    let p = Path::new(&file_path);
+    if p.exists() {
+        #[cfg(windows)]
+        let _ = Command::new("explorer").args(["/select,", &file_path]).spawn();
+        return json!({ "success": true, "exact": true });
+    }
+    let mut fallback = p.parent();
+    while let Some(dir) = fallback {
+        if dir.exists() {
+            #[cfg(windows)]
+            let _ = Command::new("explorer").arg(dir).spawn();
+            return json!({ "success": true, "exact": false });
+        }
+        fallback = dir.parent();
+    }
+    let dl = get_downloads_dir();
     #[cfg(windows)]
-    let _ = Command::new("explorer").args(["/select,", &file_path]).spawn();
+    let _ = Command::new("explorer").arg(&dl).spawn();
+    json!({ "success": true, "exact": false })
 }
 
 #[tauri::command]
