@@ -1,28 +1,35 @@
 <div align="center">
 
-# 💧 Rivulet v2.0
+# 💧 Rivulet
 
-### *An all-in-one Windows media, file & web utility.*
+### *An all-in-one Windows media studio, file converter & web utility.*
 
-Paste any link to download from **1000+ sites**, trim or compress local media, convert images & PDFs, strip photo metadata, and run everything from a clean native Windows app.  
-Built with **Tauri v2 (Rust)**, **React + Vite**, and 5 bundled open-source engines.
+Made by **[Vishnuvee](https://vishnuvee.com)** · [Product Page (Coming Soon)](https://rivulet.vishnuvee.com)
 
-[![Release](https://img.shields.io/github/v/release/Vishnu852002/Rivulet?style=for-the-badge&color=0ea5e9&label=Download)](https://github.com/Vishnu852002/Rivulet/releases/latest)
+Trim or compress local media, convert images & PDFs, strip photo metadata, and download from **1000+ sites** — all from a clean native Windows app.  
+Built with **Tauri v2 (Rust)**, **React + Vite**, and open-source media engines.
+
+[![Release](https://img.shields.io/github/v/release/Vishnu852002/Rivulet?style=for-the-badge&color=0ea5e9&label=Release)](https://github.com/Vishnu852002/Rivulet/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Vishnu852002/Rivulet/total?style=for-the-badge&color=10b981&label=Downloads)](https://github.com/Vishnu852002/Rivulet/releases)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/Vishnu852002/Rivulet?style=for-the-badge&color=f59e0b)](https://github.com/Vishnu852002/Rivulet/stargazers)
+
+<br />
+
+![Rivulet Downloader](Screenshots/downloadpagemain.png)
+
+<details>
+<summary>More screenshots (Media Player &amp; History)</summary>
+
+![Rivulet Media Player](Screenshots/mediaplayer.png)
+![Rivulet History](Screenshots/history.png)
+
+</details>
 
 </div>
 
 ---
 
 ## ✨ What's Inside
-
-### 🌐 5-Engine Smart Downloader
-- **Auto-Routing:** Paste any URL and Rivulet picks the right engine automatically (`yt-dlp` for video/audio, `gallery-dl` for image galleries/carousels, `spotDL` for music, `aria2c` 16-connection downloader for direct files & magnets).
-- **Interactive Carousel Picker:** Preview and pick individual slides from multi-photo posts instead of dumping everything.
-- **Batch URL List & Paste & Go:** Queue multiple links at once or fetch directly from your clipboard.
-- **In-App Sign-In & Browser Cookie Status:** Sign into Instagram, YouTube, X, TikTok, or Reddit right inside Rivulet without fighting Chromium cookie-lock errors, with live session indicators.
-- **Smart Output Subfolders & Duplicate Check:** Auto-sort quick downloads into `Videos`, `Images`, `Music`, and `Files`, and warn before re-downloading links already in History.
 
 ### 🎬 Media Studio (`FFmpeg`)
 - **Format Conversion:** Convert local video & audio (`MP4`, `MP3`, `GIF`, `FLAC`, `WAV`, etc.).
@@ -36,6 +43,13 @@ Built with **Tauri v2 (Rust)**, **React + Vite**, and 5 bundled open-source engi
 - **Image → Text (OCR):** Extract text offline using Windows native OCR.
 - **Privacy / EXIF Scrub:** Strip hidden GPS coordinates, phone model, and camera metadata before sharing photos.
 
+### 🌐 Smart Downloader
+- **Auto-Routing:** Paste any URL and Rivulet picks the right engine automatically (`yt-dlp` for video/audio, `gallery-dl` for image galleries/carousels, `aria2c` 16-connection downloader for direct files & magnets, plus audio track matching).
+- **Interactive Carousel Picker:** Preview and pick individual slides from multi-photo posts instead of dumping everything.
+- **Batch URL List & Paste & Go:** Queue multiple links at once or fetch directly from your clipboard.
+- **In-App Sign-In & Browser Cookie Status:** Sign into Instagram, YouTube, X, TikTok, or Reddit right inside Rivulet without fighting Chromium cookie-lock errors, with live session indicators.
+- **Smart Output Subfolders & Duplicate Check:** Auto-sort quick downloads into `Videos`, `Images`, `Music`, and `Files`, and warn before re-downloading links already in History.
+
 ### 🪟 Native Windows Accessory Experience
 - **System Tray + Launch at Startup:** Runs quietly in the background (`--minimized`) with a tray menu (*Show Rivulet*, *Paste & Fetch URL*, *Quit*).
 - **Single-Instance Lock:** Re-opening Rivulet focuses the existing window instead of spawning duplicates.
@@ -47,10 +61,33 @@ Built with **Tauri v2 (Rust)**, **React + Vite**, and 5 bundled open-source engi
 
 ## 📦 Installation (Windows)
 
-1. Download **`Rivulet_2.0.0_x64-setup.exe`** from the [**Releases**](https://github.com/Vishnu852002/Rivulet/releases/latest) page.
-2. Run the installer — if you have an older v1.x Electron build installed, v2.0 automatically removes it and migrates your settings & history on first launch.
+1. Download the latest `Rivulet_*_x64-setup.exe` from the [**Releases**](https://github.com/Vishnu852002/Rivulet/releases/latest) page.
+2. Verify the **SHA256 checksum** listed in the release notes if desired.
+3. Run the installer.
 
-> ⚠️ **Note:** Windows SmartScreen may show an "Unknown publisher" prompt until the binary is code-signed. Click **More info → Run anyway** to proceed.
+### Windows says it's unrecognized?
+Rivulet is currently unsigned (no commercial code-signing certificate), so Windows SmartScreen may show an *"Unknown publisher"* warning. Click **More info → Run anyway** to proceed.
+
+---
+
+## 🔒 Privacy & Cookies
+- **100% Local:** All cookies, sign-in sessions, history, and files stay on your machine. Nothing is sent to external servers, and Rivulet collects **zero telemetry**.
+- **Open Source:** The entire codebase is open for inspection.
+- **Account Safety:** Using logged-in cookies with `yt-dlp` / `gallery-dl` can occasionally trigger rate-limits or account flags on social platforms — consider using a throwaway account.
+
+---
+
+## ⚖️ Legal & Licensing
+- **Personal Use Only:** Rivulet is intended for personal, non-commercial use. Users are solely responsible for respecting copyright laws and the Terms of Service of any websites they access.
+- **Licenses:** Rivulet is licensed under the [MIT License](LICENSE). Bundled third-party engines (`yt-dlp`, `gallery-dl`, `aria2c`, `spotDL`, `FFmpeg`) are governed by their own licenses — see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+---
+
+<div align="center">
+
+Made by **[Vishnuvee](https://vishnuvee.com)** · [X (@vishnuvee)](https://x.com/vishnuvee) · [MIT License](LICENSE)
+
+</div>
 
 ---
 
