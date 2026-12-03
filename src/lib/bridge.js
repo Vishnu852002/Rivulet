@@ -137,8 +137,22 @@ export function createTauriBridge() {
     },
     webpageToPdf: (url, outputDir) => invoke('webpage_to_pdf', { url, outputDir: outputDir || null }),
     syncSubscription: (options) => invoke('sync_subscription', { options }),
+    startPhoneDrop: (paths) => invoke('start_phone_drop', { paths }),
+    stopPhoneDrop: () => invoke('stop_phone_drop'),
+    saveFrameGrab: (filePath, bytes, timestampSecs) => invoke('save_frame_grab', { filePath, bytes, timestampSecs }),
+    findSidecarSubtitles: (videoPath) => invoke('find_sidecar_subtitles', { videoPath }),
+    readTextFile: (path) => invoke('read_text_file', { path }),
+    fetchSponsorBlock: (videoId) => invoke('fetch_sponsorblock', { videoId }),
+    checkFilesExist: (paths) => invoke('check_files_exist', { paths }),
+    getFileSizes: (paths) => invoke('get_file_sizes', { paths }),
+    deleteLocalFiles: (paths) => invoke('delete_local_files', { paths }),
 
     getAppVersion: () => invoke('get_app_version'),
+    getBuildInfo: () => invoke('get_build_info'),
+    listTasks: () => invoke('list_tasks'),
+    cancelTask: (id) => invoke('cancel_task', { id }),
+    clearFinishedTasks: () => invoke('clear_finished_tasks'),
+    onTaskUpdated: (cb) => safeListen('task:updated', cb),
     setTrayEnabled: (enabled) => invoke('set_tray_enabled', { enabled }),
     getAutostartEnabled: async () => {
       try {
@@ -186,11 +200,24 @@ export function createTauriBridge() {
         return { success: false, available: false, error: msg };
       }
     },
-    installAppUpdate: async () => {
+    installAppUpdate: async (onProgress) => {
       try {
         const update = await checkUpdater();
         if (!update?.available) return { success: false, error: 'Already on the latest version' };
-        await update.downloadAndInstall();
+        let downloaded = 0;
+        let total = 0;
+        await update.downloadAndInstall((event) => {
+          if (event.event === 'Started') {
+            total = event.data?.contentLength || 0;
+            onProgress?.({ stage: 'downloading', percent: 0, downloaded: 0, total });
+          } else if (event.event === 'Progress') {
+            downloaded += event.data?.chunkLength || 0;
+            const percent = total > 0 ? Math.min(99, Math.round((downloaded / total) * 100)) : null;
+            onProgress?.({ stage: 'downloading', percent, downloaded, total });
+          } else if (event.event === 'Finished') {
+            onProgress?.({ stage: 'installing', percent: 100, downloaded, total });
+          }
+        });
         await relaunch();
         return { success: true };
       } catch (e) {
@@ -219,6 +246,9 @@ export function createTauriBridge() {
       cookiesFile: cookiesFile || null,
       cookiesBrowser: cookiesBrowser || null,
     }),
+    detectBestBrowser: () => invoke('detect_best_browser'),
+    renameOrMoveFile: (srcPath, destPath) => invoke('rename_or_move_file', { srcPath, destPath }),
+    saveTextFile: (path, content) => invoke('save_text_file', { path, content }),
 
     storeGet: (key) => invoke('store_get', { key }),
     storeGetAll: () => invoke('store_get_all'),
