@@ -1,5 +1,9 @@
+mod share;
+mod tasks;
+
 use serde::Deserialize;
 use serde_json::{json, Value};
+use share::PhoneDropManager;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -7,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::menu::{Menu, MenuItem};
+use tasks::{BackgroundTask, TaskKind, TaskManager};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::MacosLauncher;
@@ -147,6 +152,49 @@ fn store_set(app: AppHandle, state: tauri::State<AppState>, key: String, value: 
 #[tauri::command]
 fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[tauri::command]
+fn get_build_info() -> Value {
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "build": env!("RIVULET_BUILD_NUMBER"),
+        "commit": env!("RIVULET_COMMIT_HASH"),
+    })
+}
+
+#[tauri::command]
+fn list_tasks(task_mgr: tauri::State<TaskManager>) -> Vec<BackgroundTask> {
+    task_mgr.list()
+}
+
+#[tauri::command]
+fn cancel_task(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    task_mgr: tauri::State<TaskManager>,
+    id: String,
+) -> bool {
+    let cancelled = task_mgr.cancel(&app, &id);
+    if let Some(raw_id) = id.strip_prefix("dl-") {
+        if let Ok(num_id) = raw_id.parse::<u64>() {
+            if let Some(mut child) = state.procs.lock().unwrap().remove(&num_id) {
+                let _ = child.kill();
+                return true;
+            }
+        }
+    } else if id.starts_with("media-") {
+        if let Some(mut child) = state.studio_proc.lock().unwrap().take() {
+            let _ = child.kill();
+            return true;
+        }
+    }
+    cancelled
+}
+
+#[tauri::command]
+fn clear_finished_tasks(task_mgr: tauri::State<TaskManager>) -> usize {
+    task_mgr.clear_finished()
 }
 
 #[tauri::command]
@@ -302,13 +350,44 @@ async fn fetch_metadata(app: AppHandle, url: String, options: Option<FetchOpts>)
     if mode == "music"
         || (mode == "auto" && (lower.contains("open.spotify.com/") || lower.contains("music.apple.com/")))
     {
-        let title = if lower.contains("/playlist/") {
-            "Spotify Playlist"
+        let mut title = if lower.contains("/playlist/") {
+            "Spotify Playlist".to_string()
         } else if lower.contains("/album/") {
-            "Spotify Album"
+            "Spotify Album".to_string()
         } else {
-            "Spotify / Music Track"
+            "Spotify / Music Track".to_string()
         };
+        let mut thumbnail: Option<String> = None;
+
+        if lower.contains("open.spotify.com/") {
+            if let Ok(client) = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(5))
+                .build()
+            {
+                if let Ok(resp) = client
+                    .get("https://open.spotify.com/oembed")
+                    .query(&[("url", clean.as_str())])
+                    .send()
+                    .await
+                {
+                    if let Ok(meta) = resp.json::<Value>().await {
+                        if let Some(t) = meta.get("title").and_then(|v| v.as_str()) {
+                            let trimmed = t.trim();
+                            if !trimmed.is_empty() {
+                                title = trimmed.to_string();
+                            }
+                        }
+                        if let Some(thumb) = meta.get("thumbnail_url").and_then(|v| v.as_str()) {
+                            let trimmed = thumb.trim();
+                            if !trimmed.is_empty() {
+                                thumbnail = Some(trimmed.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         return json!({
             "success": true,
             "data": {
@@ -316,7 +395,7 @@ async fn fetch_metadata(app: AppHandle, url: String, options: Option<FetchOpts>)
                 "engine": "spotdl",
                 "title": title,
                 "uploader": "spotDL (Matches & tags audio with album art)",
-                "thumbnail": null,
+                "thumbnail": thumbnail,
                 "url": clean
             }
         });
@@ -671,10 +750,14 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
     } else if engine == "spotdl" {
         let fmt = options.format.clone().unwrap_or_else(|| "mp3".into());
         let ffmpeg = bin_path(&app, "ffmpeg.exe").to_string_lossy().to_string();
+        let out_tmpl = Path::new(&dl_dir)
+            .join("{artists} - {title}.{output-ext}")
+            .to_string_lossy()
+            .to_string();
         let a = vec![
             "download".into(),
             options.url.clone(),
-            "--output".into(), dl_dir.clone(),
+            "--output".into(), out_tmpl,
             "--ffmpeg".into(), ffmpeg,
             "--format".into(), fmt,
         ];
@@ -762,7 +845,19 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
             let stdout = child.stdout.take();
             let stderr = child.stderr.take();
             let app_clone = app.clone();
+            let dl_dir_scan = dl_dir.clone();
+            let dl_started_at = std::time::SystemTime::now();
             let out_fallback = options.output_path.clone().unwrap_or(dl_dir);
+
+            let task_id = format!("dl-{}", id);
+            let task_title = options
+                .output_path
+                .as_deref()
+                .and_then(|p| Path::new(p).file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| options.url.clone());
+            app.state::<TaskManager>()
+                .create(&app, Some(task_id.clone()), TaskKind::Download, task_title);
 
             {
                 let mut map = state.procs.lock().unwrap();
@@ -794,11 +889,21 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
                             if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
                                 let pct_str = v.get("percentage").and_then(|x| x.as_str()).unwrap_or("0");
                                 let pct = pct_str.replace('%', "").trim().parse::<f64>().unwrap_or(0.0);
+                                let spd = v.get("speed").and_then(|x| x.as_str()).unwrap_or("").trim();
+                                let eta = v.get("eta").and_then(|x| x.as_str()).unwrap_or("").trim();
+                                let detail = match (spd.is_empty(), eta.is_empty()) {
+                                    (false, false) => Some(format!("{} · ETA {}", spd, eta)),
+                                    (false, true) => Some(spd.to_string()),
+                                    _ => None,
+                                };
+                                app_clone
+                                    .state::<TaskManager>()
+                                    .update_progress(&app_clone, &task_id, pct, detail);
                                 let _ = app_clone.emit("ytdlp:download-progress", json!({
                                     "id": id,
                                     "percentage": pct,
-                                    "speed": v.get("speed").and_then(|x| x.as_str()).unwrap_or("").trim(),
-                                    "eta": v.get("eta").and_then(|x| x.as_str()).unwrap_or("").trim(),
+                                    "speed": spd,
+                                    "eta": eta,
                                     "downloaded": v.get("downloaded").and_then(|x| x.as_str()).unwrap_or("").trim(),
                                     "total": v.get("total").and_then(|x| x.as_str()).unwrap_or("").trim(),
                                 }));
@@ -807,6 +912,24 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
                             last_file = trimmed[idx + 12..].trim().replace('"', "");
                         } else if let Some(idx) = trimmed.find("Merging formats into") {
                             last_file = trimmed[idx + 20..].trim().replace('"', "");
+                        } else if engine == "spotdl" {
+                            if trimmed.contains("Downloaded") || trimmed.contains("Skipping") {
+                                app_clone.state::<TaskManager>().update_progress(&app_clone, &task_id, 95.0, Some("Tagging audio...".into()));
+                                let _ = app_clone.emit("ytdlp:download-progress", json!({
+                                    "id": id,
+                                    "percentage": 95.0,
+                                    "speed": "",
+                                    "eta": "",
+                                }));
+                            } else if trimmed.contains("Found") || trimmed.contains("Processing") {
+                                app_clone.state::<TaskManager>().update_progress(&app_clone, &task_id, 30.0, Some("Matching track...".into()));
+                                let _ = app_clone.emit("ytdlp:download-progress", json!({
+                                    "id": id,
+                                    "percentage": 30.0,
+                                    "speed": "",
+                                    "eta": "",
+                                }));
+                            }
                         } else if engine == "gallery-dl" {
                             let candidate = trimmed.trim_start_matches('#').trim().trim_matches('"');
                             if !candidate.is_empty() && Path::new(candidate).is_file() {
@@ -823,6 +946,44 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
                 if let Some(mut c) = child_opt {
                     match c.wait() {
                         Ok(status) if status.success() => {
+                            if engine == "spotdl" && !Path::new(&last_file).is_file() {
+                                if let Ok(entries) = fs::read_dir(&dl_dir_scan) {
+                                    let audio_exts = ["mp3", "flac", "m4a", "opus", "ogg", "wav"];
+                                    let mut best: Option<(std::time::SystemTime, String)> = None;
+                                    for entry in entries.flatten() {
+                                        let p = entry.path();
+                                        if !p.is_file() {
+                                            continue;
+                                        }
+                                        let ext_ok = p
+                                            .extension()
+                                            .and_then(|e| e.to_str())
+                                            .map(|e| audio_exts.contains(&e.to_lowercase().as_str()))
+                                            .unwrap_or(false);
+                                        if !ext_ok {
+                                            continue;
+                                        }
+                                        if let Ok(meta) = entry.metadata() {
+                                            if let Ok(mtime) = meta.modified() {
+                                                if mtime + std::time::Duration::from_secs(2) >= dl_started_at {
+                                                    if best.as_ref().map(|(bt, _)| mtime > *bt).unwrap_or(true) {
+                                                        best = Some((mtime, p.to_string_lossy().to_string()));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if let Some((_, found_path)) = best {
+                                        last_file = found_path;
+                                    }
+                                }
+                            }
+                            app_clone.state::<TaskManager>().complete(
+                                &app_clone,
+                                &task_id,
+                                Some(last_file.clone()),
+                                None,
+                            );
                             let _ = app_clone.emit("ytdlp:download-complete", json!({ "id": id, "filePath": last_file }));
                         }
                         _ => {
@@ -831,6 +992,9 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
                             } else {
                                 last_err
                             };
+                            app_clone
+                                .state::<TaskManager>()
+                                .fail(&app_clone, &task_id, msg.clone());
                             let _ = app_clone.emit("ytdlp:download-error", json!({ "id": id, "message": msg }));
                         }
                     }
@@ -844,7 +1008,8 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
 }
 
 #[tauri::command]
-fn cancel_download(state: tauri::State<AppState>, id: u64) -> bool {
+fn cancel_download(app: AppHandle, state: tauri::State<AppState>, task_mgr: tauri::State<TaskManager>, id: u64) -> bool {
+    task_mgr.cancel(&app, &format!("dl-{}", id));
     let mut map = state.procs.lock().unwrap();
     if let Some(mut child) = map.remove(&id) {
         let _ = child.kill();
@@ -1381,6 +1546,8 @@ struct StudioOpts {
     trim_end: Option<String>,
     trim_silence: Option<bool>,
     output_dir: Option<String>,
+    aspect_ratio: Option<String>,
+    skip_ranges: Option<Vec<[f64; 2]>>,
 }
 
 fn get_duration_secs(ffmpeg: &Path, input: &str) -> f64 {
@@ -1407,10 +1574,14 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
     if !inp.exists() {
         return Ok(json!({ "success": false, "error": "Input file does not exist." }));
     }
+    if inp.is_dir() {
+        return Ok(json!({ "success": false, "error": "Selected path is a folder, not a media file. Pick the audio/video file directly or re-download." }));
+    }
     let mode = options.mode.unwrap_or_else(|| "convert".into());
     let inp_ext = inp.extension().and_then(|s| s.to_str()).unwrap_or("mp4").to_lowercase();
+    let inp_is_audio = matches!(inp_ext.as_str(), "mp3" | "m4a" | "flac" | "wav" | "opus" | "aac" | "ogg");
     let ext = if mode == "compress" {
-        "mp4".into()
+        if inp_is_audio { "mp3".into() } else { "mp4".into() }
     } else if mode == "normalize" {
         let requested = options.output_format.unwrap_or_else(|| "same".into());
         if requested == "same" || requested.is_empty() { inp_ext } else { requested }
@@ -1429,10 +1600,36 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
     if let Some(te) = &options.trim_end { if !te.is_empty() { args.push("-to".into()); args.push(te.clone()); } }
 
     if mode == "compress" {
-        let mb = options.target_size_mb.unwrap_or(25.0).max(2.0);
+        let mb = options.target_size_mb.unwrap_or(25.0).max(1.0);
         let dur = if total_dur > 0.0 { total_dur } else { 60.0 };
-        let v_kbps = (((mb * 8192.0) / dur) as i64 - 128).max(150);
-        args.extend(["-c:v".into(), "libx264".into(), "-b:v".into(), format!("{}k", v_kbps), "-preset".into(), "fast".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]);
+        if inp_is_audio {
+            let a_kbps = ((mb * 8192.0) / dur) as i64;
+            let clamped_kbps = a_kbps.clamp(64, 320);
+            args.extend(["-vn".into(), "-c:a".into(), "libmp3lame".into(), "-b:a".into(), format!("{}k", clamped_kbps)]);
+        } else {
+            let v_kbps = (((mb * 8192.0) / dur) as i64 - 128).max(150);
+            args.extend(["-c:v".into(), "libx264".into(), "-b:v".into(), format!("{}k", v_kbps), "-preset".into(), "fast".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]);
+        }
+    } else if mode == "cut-sponsors" {
+        let ranges = options.skip_ranges.unwrap_or_default();
+        if !ranges.is_empty() {
+            let expr: Vec<String> = ranges
+                .iter()
+                .filter(|r| r[1] > r[0])
+                .map(|r| format!("between(t\\,{:.3}\\,{:.3})", r[0], r[1]))
+                .collect();
+            if !expr.is_empty() {
+                let joined = expr.join("+");
+                let vf = format!("select='not({})',setpts=N/FRAME_RATE/TB", joined);
+                let af = format!("aselect='not({})',asetpts=N/SR/TB", joined);
+                args.extend([
+                    "-vf".into(), vf,
+                    "-af".into(), af,
+                    "-c:v".into(), "libx264".into(), "-preset".into(), "fast".into(), "-crf".into(), "21".into(),
+                    "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(),
+                ]);
+            }
+        }
     } else if mode == "normalize" {
         let mut af = String::from("loudnorm=I=-16:TP=-1.5:LRA=11");
         if options.trim_silence.unwrap_or(false) {
@@ -1457,17 +1654,41 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
     } else if ext == "wav" {
         args.extend(["-vn".into(), "-c:a".into(), "pcm_s16le".into()]);
     } else if ext == "mp4" {
+        if let Some(ar) = options.aspect_ratio.as_deref() {
+            if ar == "9:16" {
+                args.extend(["-vf".into(), "crop=min(iw\\,ih*9/16):ih:(iw-min(iw\\,ih*9/16))/2:0,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2".into()]);
+            } else if ar == "1:1" {
+                args.extend(["-vf".into(), "crop=min(iw\\,ih):min(iw\\,ih):(iw-min(iw\\,ih))/2:(ih-min(iw\\,ih))/2,scale=1080:1080".into()]);
+            }
+        }
         args.extend(["-c:v".into(), "libx264".into(), "-preset".into(), "fast".into(), "-crf".into(), "22".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
     }
     args.push(out_path.to_string_lossy().to_string());
 
+    let media_seq = state.next_id.fetch_add(1, Ordering::SeqCst);
+    let task_id = format!("media-{}", media_seq);
+    let task_title = format!(
+        "{}: {}",
+        mode,
+        inp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Media".into())
+    );
+    app.state::<TaskManager>()
+        .create(&app, Some(task_id.clone()), TaskKind::Media, task_title);
+
     let mut cmd = hidden_cmd(&ffmpeg);
     cmd.args(&args).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            app.state::<TaskManager>().fail(&app, &task_id, e.to_string());
+            return Err(e.to_string());
+        }
+    };
     let stderr = child.stderr.take();
     *state.studio_proc.lock().unwrap() = Some(child);
 
     let app_clone = app.clone();
+    let task_id_clone = task_id.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         if let Some(err) = stderr {
             let reader = BufReader::new(err);
@@ -1480,6 +1701,12 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
                         let m: f64 = parts[1].parse().unwrap_or(0.0);
                         let s: f64 = parts[2].parse().unwrap_or(0.0);
                         let pct = ((h * 3600.0 + m * 60.0 + s) / total_dur * 100.0).clamp(1.0, 99.0);
+                        app_clone.state::<TaskManager>().update_progress(
+                            &app_clone,
+                            &task_id_clone,
+                            pct,
+                            Some(format!("{}%", pct.round())),
+                        );
                         let _ = app_clone.emit("studio:progress", json!({ "percentage": pct }));
                     }
                 }
@@ -1494,9 +1721,12 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
     }).await.unwrap_or(false);
 
     if res {
+        let out_str = out_path.to_string_lossy().to_string();
+        app.state::<TaskManager>().complete(&app, &task_id, Some(out_str.clone()), None);
         let _ = app.emit("studio:progress", json!({ "percentage": 100 }));
-        Ok(json!({ "success": true, "filePath": out_path.to_string_lossy().to_string() }))
+        Ok(json!({ "success": true, "filePath": out_str, "taskId": task_id }))
     } else {
+        app.state::<TaskManager>().fail(&app, &task_id, "FFmpeg processing failed or was cancelled.");
         Ok(json!({ "success": false, "error": "FFmpeg processing failed or was cancelled." }))
     }
 }
@@ -1606,6 +1836,58 @@ fn check_browser_cookie_db(browser: &str) -> Value {
 }
 
 #[tauri::command]
+fn detect_best_browser() -> Value {
+    let candidates = ["firefox", "brave", "vivaldi", "edge", "chrome", "opera"];
+    let mut first_installed: Option<Value> = None;
+    for name in candidates {
+        let info = check_browser_cookie_db(name);
+        let installed = info.get("installed").and_then(|v| v.as_bool()).unwrap_or(false);
+        let readable = info.get("readable").and_then(|v| v.as_bool()).unwrap_or(false);
+        if installed && readable {
+            return info;
+        }
+        if installed && first_installed.is_none() {
+            first_installed = Some(info);
+        }
+    }
+    first_installed.unwrap_or_else(|| json!({ "name": "none", "installed": false, "readable": false, "locked": false }))
+}
+
+#[tauri::command]
+fn rename_or_move_file(src_path: String, dest_path: String) -> Value {
+    let src = PathBuf::from(&src_path);
+    let dest = PathBuf::from(&dest_path);
+    if !src.exists() {
+        return json!({ "success": false, "error": "Source file not found" });
+    }
+    if let Some(parent) = dest.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    match fs::rename(&src, &dest) {
+        Ok(()) => json!({ "success": true, "filePath": dest.to_string_lossy().to_string() }),
+        Err(_) => match fs::copy(&src, &dest) {
+            Ok(_) => {
+                let _ = fs::remove_file(&src);
+                json!({ "success": true, "filePath": dest.to_string_lossy().to_string() })
+            }
+            Err(e) => json!({ "success": false, "error": e.to_string() }),
+        },
+    }
+}
+
+#[tauri::command]
+fn save_text_file(path: String, content: String) -> Value {
+    let dest = PathBuf::from(&path);
+    if let Some(parent) = dest.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    match fs::write(&dest, content) {
+        Ok(()) => json!({ "success": true, "filePath": dest.to_string_lossy().to_string() }),
+        Err(e) => json!({ "success": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
 fn get_cookie_sessions(app: AppHandle, cookies_file: Option<String>, cookies_browser: Option<String>) -> Value {
     let default_path = app
         .path()
@@ -1699,6 +1981,143 @@ async fn sync_subscription(app: AppHandle, options: SyncSubOpts) -> Result<Value
     Ok(json!({ "success": true, "channelTitle": title, "items": items }))
 }
 
+#[tauri::command]
+fn start_phone_drop(state: tauri::State<PhoneDropManager>, paths: Vec<String>) -> Value {
+    match state.start(paths) {
+        Ok(info) => json!({ "success": true, "info": info }),
+        Err(e) => json!({ "success": false, "error": e }),
+    }
+}
+
+#[tauri::command]
+fn stop_phone_drop(state: tauri::State<PhoneDropManager>) -> bool {
+    state.stop();
+    true
+}
+
+#[tauri::command]
+fn save_frame_grab(app: AppHandle, file_path: String, bytes: Vec<u8>, timestamp_secs: f64) -> Value {
+    let inp = PathBuf::from(&file_path);
+    let stem = inp.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
+    let out_dir = inp
+        .parent()
+        .filter(|p| p.exists())
+        .map(|p| p.to_path_buf())
+        .or_else(|| app.path().download_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let ts_label = format!("{:.2}", timestamp_secs).replace('.', "_");
+    let out_path = out_dir.join(format!("{}_frame_{}s.png", stem, ts_label));
+    match fs::write(&out_path, &bytes) {
+        Ok(_) => json!({ "success": true, "filePath": out_path.to_string_lossy().to_string() }),
+        Err(e) => json!({ "success": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+fn find_sidecar_subtitles(video_path: String) -> Value {
+    let p = PathBuf::from(&video_path);
+    let parent = match p.parent() {
+        Some(dir) => dir,
+        None => return json!({ "success": false }),
+    };
+    let stem = match p.file_stem().and_then(|s| s.to_str()) {
+        Some(s) => s,
+        None => return json!({ "success": false }),
+    };
+    let candidates = [
+        format!("{}.srt", stem),
+        format!("{}.vtt", stem),
+        format!("{}.en.srt", stem),
+        format!("{}.en.vtt", stem),
+    ];
+    for c in candidates {
+        let sub_path = parent.join(&c);
+        if sub_path.exists() {
+            if let Ok(content) = fs::read_to_string(&sub_path) {
+                return json!({
+                    "success": true,
+                    "path": sub_path.to_string_lossy().to_string(),
+                    "content": content
+                });
+            }
+        }
+    }
+    json!({ "success": false })
+}
+
+#[tauri::command]
+fn read_text_file(path: String) -> Value {
+    match fs::read_to_string(&path) {
+        Ok(content) => json!({ "success": true, "content": content, "path": path }),
+        Err(e) => json!({ "success": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+async fn fetch_sponsorblock(video_id: String) -> Value {
+    let clean = video_id.trim();
+    if clean.is_empty() {
+        return json!({ "success": false, "error": "Missing YouTube video ID" });
+    }
+    let url = format!(
+        "https://sponsor.ajay.app/api/skipSegments?videoID={}&categories=[\"sponsor\",\"intro\",\"outro\",\"selfpromo\",\"interaction\",\"music_offtopic\"]",
+        clean
+    );
+    let client = reqwest::Client::new();
+    match client.get(&url).send().await {
+        Ok(resp) => {
+            if resp.status().as_u16() == 404 {
+                return json!({ "success": true, "segments": [] });
+            }
+            if !resp.status().is_success() {
+                return json!({ "success": false, "error": format!("SponsorBlock HTTP {}", resp.status()) });
+            }
+            match resp.json::<Value>().await {
+                Ok(v) => json!({ "success": true, "segments": v }),
+                Err(e) => json!({ "success": false, "error": e.to_string() }),
+            }
+        }
+        Err(e) => json!({ "success": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+fn check_files_exist(paths: Vec<String>) -> Value {
+    let mut map = serde_json::Map::new();
+    for p in paths {
+        let exists = !p.is_empty() && Path::new(&p).exists();
+        map.insert(p, Value::Bool(exists));
+    }
+    Value::Object(map)
+}
+
+#[tauri::command]
+fn get_file_sizes(paths: Vec<String>) -> Value {
+    let mut map = serde_json::Map::new();
+    for p in paths {
+        let size = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+        map.insert(p, json!(size));
+    }
+    Value::Object(map)
+}
+
+#[tauri::command]
+fn delete_local_files(paths: Vec<String>) -> Value {
+    let mut deleted = 0usize;
+    let mut failed = 0usize;
+    for p in paths {
+        let path = Path::new(&p);
+        if path.exists() && path.is_file() {
+            if fs::remove_file(path).is_ok() {
+                deleted += 1;
+            } else {
+                failed += 1;
+            }
+        }
+    }
+    json!({ "success": true, "deleted": deleted, "failed": failed })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let clip_flag = Arc::new(AtomicBool::new(true));
@@ -1731,6 +2150,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(state)
+        .manage(PhoneDropManager::new())
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -1744,6 +2164,7 @@ pub fn run() {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
+            app.manage(TaskManager::load(&handle));
             let saved = load_store(&handle);
             let initial_clip = saved.get("clipboardWatcher").and_then(|v| v.as_bool()).unwrap_or(true);
             let initial_tray = saved.get("minimizeToTray").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1756,10 +2177,11 @@ pub fn run() {
                 }
             }
 
-            let show_item = MenuItem::with_id(app, "show", "Show Rivulet", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Show / Hide Rivulet", true, None::<&str>)?;
             let paste_item = MenuItem::with_id(app, "paste", "Paste & Fetch URL", true, None::<&str>)?;
+            let sep_item = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Rivulet", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &paste_item, &quit_item])?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &paste_item, &sep_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("rivulet-tray")
                 .menu(&tray_menu)
@@ -1768,9 +2190,15 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.unminimize();
-                            let _ = win.show();
-                            let _ = win.set_focus();
+                            let visible = win.is_visible().unwrap_or(true);
+                            let minimized = win.is_minimized().unwrap_or(false);
+                            if visible && !minimized {
+                                let _ = win.hide();
+                            } else {
+                                let _ = win.unminimize();
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                            }
                         }
                     }
                     "paste" => {
@@ -1795,9 +2223,15 @@ pub fn run() {
                     {
                         let app = tray.app_handle();
                         if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.unminimize();
-                            let _ = win.show();
-                            let _ = win.set_focus();
+                            let visible = win.is_visible().unwrap_or(true);
+                            let minimized = win.is_minimized().unwrap_or(false);
+                            if visible && !minimized {
+                                let _ = win.set_focus();
+                            } else {
+                                let _ = win.unminimize();
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                            }
                         }
                     }
                 });
@@ -1838,6 +2272,10 @@ pub fn run() {
             store_get_all,
             store_set,
             get_app_version,
+            get_build_info,
+            list_tasks,
+            cancel_task,
+            clear_finished_tasks,
             get_downloads_dir,
             get_engine_status,
             fetch_metadata,
@@ -1872,8 +2310,20 @@ pub fn run() {
             set_tray_enabled,
             set_clipboard_watcher,
             get_cookie_sessions,
+            detect_best_browser,
+            rename_or_move_file,
+            save_text_file,
             webpage_to_pdf,
             sync_subscription,
+            start_phone_drop,
+            stop_phone_drop,
+            save_frame_grab,
+            find_sidecar_subtitles,
+            read_text_file,
+            fetch_sponsorblock,
+            check_files_exist,
+            get_file_sizes,
+            delete_local_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rivulet Tauri application");
