@@ -3,10 +3,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Check, X } from 'lucide-react';
 
 const HIGHLIGHTS = [
-  { title: '5-Engine All-in-One Downloader', desc: 'yt-dlp, gallery-dl, aria2c (16x), spotDL, and ffmpeg — each sleeps at 0% RAM until used.' },
-  { title: 'Local Media Studio', desc: 'Convert formats, compress videos to Discord/WhatsApp MB limits, or trim local files.' },
-  { title: 'In-App Cookie Sign-In', desc: 'Log into Instagram, X, or YouTube inside Rivulet without Chrome cookie-lock errors.' },
-  { title: 'Concurrent Queue + Ctrl+K', desc: 'Run up to 3 downloads at once and jump anywhere with the Command Palette.' },
+  { title: 'Streamlined Navigation & UI', desc: 'Refined 4-tab dock, animated menu drawer, About & Legal modal, and updated UI styling across all views.' },
+  { title: 'Media Player & Studio', desc: 'Dedicated Media Player tab with waveform/playback controls, plus Studio trim, compress, and split-compare tools.' },
+  { title: 'Recent Downloads Gallery', desc: 'Interactive curved gallery for recent thumbnails with a fast, clutter-free local image viewer.' },
+  { title: 'Wi-Fi Phone Drop & Auto-Detect', desc: 'Send files over local Wi-Fi via QR code, plus automatic Spotify music detection in Auto mode.' },
 ];
 
 export default function ChangelogModal({ open, version, onClose }) {
@@ -46,7 +46,7 @@ export default function ChangelogModal({ open, version, onClose }) {
                 </div>
                 <div>
                   <h2 style={{ fontSize: 17, fontWeight: 650, letterSpacing: '-0.02em' }}>
-                    What&apos;s New in Rivulet v{version || (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.1')}
+                    What&apos;s New in Rivulet v{version || (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.2.0')}
                   </h2>
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     Freshly updated and ready to go

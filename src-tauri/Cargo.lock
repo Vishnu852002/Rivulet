@@ -3479,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "rivulet"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "arboard",
  "dirs 5.0.1",

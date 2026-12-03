@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Rivulet",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "identifier": "com.rivulet.app",
   "build": {
     "beforeDevCommand": "npm run dev:vite",
@@ -52,13 +52,30 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["mp4", "mkv", "webm", "mov", "avi", "mp3", "wav", "flac", "m4a"],
+        "ext": [
+          "mp4",
+          "mkv",
+          "webm",
+          "mov",
+          "avi",
+          "mp3",
+          "wav",
+          "flac",
+          "m4a"
+        ],
         "name": "Rivulet Media",
         "description": "Open media in Rivulet Studio",
         "role": "Editor"
       },
       {
-        "ext": ["png", "jpg", "jpeg", "webp", "bmp", "pdf"],
+        "ext": [
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "bmp",
+          "pdf"
+        ],
         "name": "Rivulet Document & Image",
         "description": "Open file in Rivulet File Tools",
         "role": "Editor"
