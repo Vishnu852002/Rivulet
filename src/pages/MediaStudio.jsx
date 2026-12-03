@@ -4,11 +4,12 @@ import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import {
   Clapperboard, FileVideo, Scissors, Minimize2, RefreshCw, Folder,
-  ExternalLink, X, ArrowRight, Volume2, Layers, Plus, CheckCircle2, AlertCircle,
+  ExternalLink, X, ArrowRight, Volume2, Layers, Plus, CheckCircle2, AlertCircle, Pencil,
 } from 'lucide-react';
 import { SegmentedControl, Button } from 'glisse';
 import RadixSelect from '../components/RadixSelect';
 import StudioPlayer from '../components/StudioPlayer';
+import SplitCompare from '../components/SplitCompare';
 import PageHeader from '../components/PageHeader';
 
 const STUDIO_MODES = [
@@ -56,7 +57,14 @@ function hmsToSecs(str) {
   return parts[0];
 }
 
-export default function MediaStudio({ downloadFolder, externalFile, onConsumeExternalFile }) {
+export default function MediaStudio({ downloadFolder, externalFile, onConsumeExternalFile, proMode = false }) {
+  const displayModes = STUDIO_MODES.map(m => {
+    if (proMode) return m;
+    if (m.id === 'compress') return { ...m, label: 'Make Smaller' };
+    if (m.id === 'trim') return { ...m, label: 'Cut Clip' };
+    if (m.id === 'normalize') return { ...m, label: 'Level Volume' };
+    return m;
+  });
   const [file, setFile] = useState(null);
   const [batchQueue, setBatchQueue] = useState([]);
   const [mode, setMode] = useState('convert');
@@ -69,6 +77,13 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [outputPath, setOutputPath] = useState('');
+  const [saveDir, setSaveDir] = useState(downloadFolder || '');
+  const [customName, setCustomName] = useState('');
+  const [renameDraft, setRenameDraft] = useState('');
+
+  useEffect(() => {
+    if (!saveDir && downloadFolder) setSaveDir(downloadFolder);
+  }, [downloadFolder, saveDir]);
 
   useEffect(() => {
     if (!externalFile) return;
@@ -129,6 +144,39 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
     setProgress(0);
   };
 
+  const pickSaveDir = async () => {
+    const dir = await window.electronAPI.selectFolder?.();
+    if (dir) setSaveDir(dir);
+  };
+
+  const applyCustomNameIfNeeded = async (producedPath) => {
+    const cleanStem = customName.trim().replace(/[<>:"/\\|?*]/g, '');
+    if (!cleanStem || !producedPath || batchQueue.length > 0) return producedPath;
+    const sep = producedPath.includes('\\') ? '\\' : '/';
+    const dir = producedPath.slice(0, producedPath.lastIndexOf(sep));
+    const ext = producedPath.includes('.') ? producedPath.slice(producedPath.lastIndexOf('.')) : '';
+    const dest = `${dir}${sep}${cleanStem}${ext}`;
+    if (dest === producedPath) return producedPath;
+    const renamed = await window.electronAPI.renameOrMoveFile?.(producedPath, dest);
+    return renamed?.success ? renamed.filePath : producedPath;
+  };
+
+  const handleRenameOutput = async () => {
+    const cleanStem = renameDraft.trim().replace(/[<>:"/\\|?*]/g, '');
+    if (!cleanStem || !outputPath) return;
+    const sep = outputPath.includes('\\') ? '\\' : '/';
+    const dir = outputPath.slice(0, outputPath.lastIndexOf(sep));
+    const ext = outputPath.includes('.') ? outputPath.slice(outputPath.lastIndexOf('.')) : '';
+    const dest = `${dir}${sep}${cleanStem}${ext}`;
+    const res = await window.electronAPI.renameOrMoveFile?.(outputPath, dest);
+    if (res?.success) {
+      setOutputPath(res.filePath);
+      toast.success(`Renamed to ${cleanStem}${ext}`);
+    } else {
+      toast.error(res?.error || 'Could not rename file');
+    }
+  };
+
   const runSingleTask = async (inputPath) => {
     return window.electronAPI.runStudioTask({
       inputPath,
@@ -138,7 +186,7 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
       trimStart: mode === 'trim' ? trimStart : '',
       trimEnd: mode === 'trim' ? trimEnd : '',
       trimSilence: mode === 'normalize' ? trimSilence : false,
-      outputDir: downloadFolder || undefined,
+      outputDir: saveDir || downloadFolder || undefined,
     });
   };
 
@@ -174,11 +222,14 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
     try {
       const res = await runSingleTask(file.filePath);
       if (res.success) {
-        setOutputPath(res.filePath);
+        const finalPath = await applyCustomNameIfNeeded(res.filePath);
+        setOutputPath(finalPath);
+        const outName = finalPath.split(/[\\/]/).pop() || '';
+        setRenameDraft(outName.replace(/\.[^.]+$/, ''));
         toast.success('Media Studio finished!', {
           action: {
             label: 'Open Folder',
-            onClick: () => window.electronAPI.showItemInFolder(res.filePath),
+            onClick: () => window.electronAPI.showItemInFolder(finalPath),
           },
         });
       } else {
@@ -207,7 +258,7 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
           style={{ '--lg-tab-width': '112px' }}
           value={mode}
           onValueChange={setMode}
-          items={STUDIO_MODES.map(m => {
+          items={displayModes.map(m => {
             const Icon = m.icon;
             return {
               value: m.id,
@@ -457,6 +508,36 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
             </div>
           )}
 
+          <div className="form-grid">
+            {batchQueue.length === 0 && (
+              <div className="form-field">
+                <label className="form-label">Output Name (optional)</label>
+                <input
+                  className="form-input"
+                  type="text"
+                  value={customName}
+                  onChange={e => setCustomName(e.target.value)}
+                  placeholder="Auto-generated name"
+                />
+              </div>
+            )}
+            <div className="form-field">
+              <label className="form-label">Save Folder</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="form-input"
+                  type="text"
+                  readOnly
+                  value={saveDir || 'System Downloads'}
+                  style={{ flex: 1, opacity: 0.85 }}
+                />
+                <button type="button" className="btn btn-secondary btn-sm" onClick={pickSaveDir}>
+                  <Folder size={13} /> Change
+                </button>
+              </div>
+            </div>
+          </div>
+
           {running && (
             <div className="progress-wrap">
               <div className="progress-track">
@@ -470,18 +551,37 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
           )}
 
           {outputPath && !running && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 8, background: 'var(--success-soft)', border: '1px solid rgba(52,211,153,0.25)' }}>
-              <span style={{ fontSize: 12.5, color: 'var(--success)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Saved: {outputPath}
-              </span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button className="btn-icon" onClick={() => window.electronAPI.openPath(outputPath)} title="Open File" type="button">
-                  <ExternalLink size={14} />
-                </button>
-                <button className="btn-icon" onClick={() => window.electronAPI.showItemInFolder(outputPath)} title="Show in Folder" type="button">
-                  <Folder size={14} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid rgba(52,211,153,0.25)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 12.5, color: 'var(--success)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  Saved: {outputPath}
+                </span>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  <button className="btn-icon" onClick={() => window.electronAPI.openPath(outputPath)} title="Open File" type="button">
+                    <ExternalLink size={14} />
+                  </button>
+                  <button className="btn-icon" onClick={() => window.electronAPI.showItemInFolder(outputPath)} title="Show in Folder" type="button">
+                    <Folder size={14} />
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input
+                  className="form-input"
+                  type="text"
+                  value={renameDraft}
+                  onChange={e => setRenameDraft(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleRenameOutput()}
+                  placeholder="Rename saved file..."
+                  style={{ flex: 1, height: 32, fontSize: 12.5 }}
+                />
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleRenameOutput}>
+                  <Pencil size={12} /> Rename &amp; Save
                 </button>
               </div>
+              {(mode === 'compress' || mode === 'convert') && file?.filePath && (
+                <SplitCompare beforePath={file.filePath} afterPath={outputPath} />
+              )}
             </div>
           )}
 
