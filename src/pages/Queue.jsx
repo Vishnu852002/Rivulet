@@ -2,6 +2,7 @@ import React from 'react';
 import { Trash2, ClipboardList } from 'lucide-react';
 import QueueItem from '../components/QueueItem';
 import PageHeader from '../components/PageHeader';
+import HoldButton from '../components/reactbits/HoldButton';
 import SurfaceCard from '../components/SurfaceCard';
 import AnimatedList from '../components/reactbits/AnimatedList';
 import CountUp from '../components/reactbits/CountUp';
@@ -29,16 +30,25 @@ export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onP
         }
         right={
           hasCompleted ? (
-            <button className="btn btn-secondary btn-sm" onClick={onClearCompleted}>
-              <Trash2 size={14} /> Clear Completed
-            </button>
+            <HoldButton
+              onHold={onClearCompleted}
+              holdTime={900}
+              size="sm"
+              radius={10}
+              backgroundColor="rgba(255,255,255,0.06)"
+              fillColor="#ef4444"
+              icon={<Trash2 size={14} />}
+              doneLabel="Cleared"
+            >
+              Hold to Clear
+            </HoldButton>
           ) : null
         }
       />
 
       {queue.length > 0 ? (
         <AnimatedList
-          items={queue}
+          items={[...queue].reverse()}
           frame={false}
           showGradients={false}
           displayScrollbar={false}
@@ -46,7 +56,7 @@ export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onP
           enableArrowNavigation={false}
           animation="slide"
           theme={isLight ? 'light' : 'dark'}
-          accentColor="#0ea5e9"
+          accentColor="var(--accent-strong)"
           gap={10}
           renderItem={(item) => (
             <QueueItem
