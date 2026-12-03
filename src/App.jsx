@@ -1,18 +1,22 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { DownloadCloud, List, History as HistoryIcon, Settings as SettingsIcon, Search, Clapperboard, FileText, Minus, Square, X } from 'lucide-react';
+import { DownloadCloud, List, History as HistoryIcon, Settings as SettingsIcon, Search, Clapperboard, FileText, Minus, Square, X, PlayCircle, Smartphone, Menu } from 'lucide-react';
+import StaggeredMenu from './components/reactbits/StaggeredMenu';
+import AboutModal from './components/AboutModal';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Toaster, toast } from 'sonner';
 import 'sonner/dist/styles.css';
 import 'glisse/styles.css';
 import { Glass, SegmentedControl } from 'glisse';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import CommandPalette from './components/CommandPalette';
 import ChangelogModal from './components/ChangelogModal';
 import SetupWizardModal from './components/SetupWizardModal';
 import SoftAurora from './components/reactbits/SoftAurora';
 import GradualBlur from './components/reactbits/GradualBlur';
 import MediaStudio from './pages/MediaStudio';
+import MediaPlayer from './pages/MediaPlayer';
 import FileTools from './pages/FileTools';
+import PhoneDropModal from './components/PhoneDropModal';
 import { isTauri, createTauriBridge } from './lib/bridge';
 import { getHandoffActions } from './lib/handoff';
 import Downloader from './pages/Downloader';
@@ -40,7 +44,15 @@ if (isTauri()) {
     runStudioTask: async () => ({ success: false }),
     cancelStudioTask: async () => false,
     onStudioProgress: () => () => {},
-    getAppVersion: async () => '1.1.0',
+    getAppVersion: async () => (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.1'),
+    getBuildInfo: async () => ({
+      version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.1',
+      build: typeof __BUILD_NUMBER__ !== 'undefined' ? __BUILD_NUMBER__ : '0',
+    }),
+    listTasks: async () => [],
+    cancelTask: async () => false,
+    clearFinishedTasks: async () => 0,
+    onTaskUpdated: () => () => {},
     setTrayEnabled: async () => true,
     setClipboardWatcher: async () => true,
     onClipboardUrl: () => () => {},
@@ -69,13 +81,28 @@ if (isTauri()) {
   };
 }
 
+const ACCENT_PRESETS = {
+  cyan:    { accent: '#38bdf8', strong: '#0ea5e9', soft: 'rgba(56, 189, 248, 0.12)',  border: 'rgba(56, 189, 248, 0.35)',  c1: '#0284c7', c2: '#38bdf8' },
+  emerald: { accent: '#34d399', strong: '#10b981', soft: 'rgba(52, 211, 153, 0.12)',  border: 'rgba(52, 211, 153, 0.35)',  c1: '#059669', c2: '#34d399' },
+  violet:  { accent: '#a78bfa', strong: '#8b5cf6', soft: 'rgba(167, 139, 250, 0.12)', border: 'rgba(167, 139, 250, 0.35)', c1: '#7c3aed', c2: '#a78bfa' },
+  amber:   { accent: '#fbbf24', strong: '#f59e0b', soft: 'rgba(251, 191, 36, 0.12)',  border: 'rgba(251, 191, 36, 0.35)',  c1: '#d97706', c2: '#fbbf24' },
+  rose:    { accent: '#fb7185', strong: '#f43f5e', soft: 'rgba(251, 113, 133, 0.12)', border: 'rgba(251, 113, 133, 0.35)', c1: '#e11d48', c2: '#fb7185' },
+};
+
+function applyAccentCss(name) {
+  const p = ACCENT_PRESETS[name] || ACCENT_PRESETS.cyan;
+  const root = document.documentElement;
+  root.style.setProperty('--accent', p.accent);
+  root.style.setProperty('--accent-strong', p.strong);
+  root.style.setProperty('--accent-soft', p.soft);
+  root.style.setProperty('--accent-border', p.border);
+}
+
 const NAV_ITEMS = [
   { id: 'downloader', label: 'Download', icon: DownloadCloud },
   { id: 'studio', label: 'Studio', icon: Clapperboard },
   { id: 'files', label: 'Files', icon: FileText },
-  { id: 'queue', label: 'Queue', icon: List },
   { id: 'history', label: 'History', icon: HistoryIcon },
-  { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
 
 class ErrorBoundary extends React.Component {
@@ -105,6 +132,10 @@ class ErrorBoundary extends React.Component {
 export default function App() {
   const [activeTab, setActiveTab] = useState('downloader');
   const [theme, setTheme] = useState('dark');
+  const [accentColor, setAccentColor] = useState('cyan');
+  const [proMode, setProMode] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [queue, setQueue] = useState([]);
   const [history, setHistory] = useState([]);
   const [downloadFolder, setDownloadFolder] = useState('');
@@ -123,12 +154,19 @@ export default function App() {
   const [smartFolders, setSmartFolders] = useState(true);
   const [autoUpdateEngines, setAutoUpdateEngines] = useState(true);
   const [appUpdateInfo, setAppUpdateInfo] = useState(null);
+  const [appUpdateProgress, setAppUpdateProgress] = useState(null);
+  const [backgroundTasks, setBackgroundTasks] = useState([]);
+  const pendingClipRef = useRef(null);
   const [externalStudioFile, setExternalStudioFile] = useState(null);
+  const [externalPlayerFile, setExternalPlayerFile] = useState(null);
+  const [phoneDropOpen, setPhoneDropOpen] = useState(false);
+  const [phoneDropPaths, setPhoneDropPaths] = useState([]);
   const [externalFiles, setExternalFiles] = useState(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.1.0');
+  const [appVersion, setAppVersion] = useState(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.1');
+  const [buildNumber, setBuildNumber] = useState(typeof __BUILD_NUMBER__ !== 'undefined' ? __BUILD_NUMBER__ : '0');
   const [navMinimized, setNavMinimized] = useState(false);
   const lastScrollTopRef = useRef(0);
 
@@ -159,12 +197,17 @@ export default function App() {
     async function loadState() {
       let shouldAutoUpdate = true;
       try {
-        const [all, autoStartState, ver, launchFile] = await Promise.all([
+        const [all, autoStartState, buildInfo, ver, launchFile, initialTasks] = await Promise.all([
           window.electronAPI.storeGetAll?.() || Promise.resolve(null),
           window.electronAPI.getAutostartEnabled?.() || Promise.resolve(false),
-          window.electronAPI.getAppVersion?.() || Promise.resolve('1.1.0'),
+          window.electronAPI.getBuildInfo?.() || Promise.resolve(null),
+          window.electronAPI.getAppVersion?.() || Promise.resolve(null),
           window.electronAPI.getLaunchFile?.() || Promise.resolve(null),
+          window.electronAPI.listTasks?.() || Promise.resolve([]),
         ]);
+        if (Array.isArray(initialTasks)) {
+          setBackgroundTasks(initialTasks);
+        }
 
         const getSetting = async (key) => (all && key in all ? all[key] : window.electronAPI.storeGet(key));
 
@@ -172,6 +215,10 @@ export default function App() {
         setTheme(savedTheme);
         document.documentElement.classList.toggle('light-mode', savedTheme === 'light');
         document.documentElement.setAttribute('data-theme', savedTheme);
+
+        const savedAccent = (await getSetting('accentColor')) || 'cyan';
+        setAccentColor(savedAccent);
+        applyAccentCss(savedAccent);
         document.documentElement.style.background = savedTheme === 'light' ? '#f4f6fa' : '#0b0f17';
         document.body.classList.toggle('light-mode', savedTheme === 'light');
         window.electronAPI.setTitleBarTheme(savedTheme);
@@ -214,6 +261,9 @@ export default function App() {
         const savedTray = await getSetting('minimizeToTray');
         if (typeof savedTray === 'boolean') setMinimizeToTray(savedTray);
 
+        const savedProMode = await getSetting('proMode');
+        if (typeof savedProMode === 'boolean') setProMode(savedProMode);
+
         if (typeof autoStartState === 'boolean') setLaunchAtStartup(autoStartState);
 
         const savedClip = await getSetting('clipboardWatcher');
@@ -235,8 +285,12 @@ export default function App() {
         shouldAutoUpdate = typeof savedAutoUpdate === 'boolean' ? savedAutoUpdate : true;
         setAutoUpdateEngines(shouldAutoUpdate);
 
-        const appVer = ver || '1.1.0';
+        const fallbackVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.1';
+        const fallbackBuild = typeof __BUILD_NUMBER__ !== 'undefined' ? __BUILD_NUMBER__ : '0';
+        const appVer = buildInfo?.version || ver || fallbackVer;
+        const appBuild = buildInfo?.build || fallbackBuild;
         setAppVersion(appVer);
+        setBuildNumber(appBuild);
         if (launchFile) {
           routeExternalFiles([launchFile]);
         }
@@ -273,10 +327,11 @@ export default function App() {
               setAppUpdateInfo(appUpd);
               setUpdateAvailable(true);
               toast(`Rivulet v${appUpd.version} is available`, {
-                duration: 12000,
+                id: 'app-update',
+                duration: 15000,
                 action: {
                   label: 'Update & Restart',
-                  onClick: () => window.electronAPI.installAppUpdate?.(),
+                  onClick: () => handleInstallAppUpdate(),
                 },
               });
             }
@@ -319,13 +374,24 @@ export default function App() {
     window.electronAPI.storeSet('queue', persistable);
   }, [queue]);
 
+  const changeAccentColor = useCallback((next) => {
+    const key = ACCENT_PRESETS[next] ? next : 'cyan';
+    setAccentColor(key);
+    applyAccentCss(key);
+    window.electronAPI.storeSet('accentColor', key);
+  }, []);
+
   const toggleTheme = useCallback(() => {
     const next = theme === 'dark' ? 'light' : 'dark';
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
     setTheme(next);
-    document.documentElement.classList.toggle('light-mode', next === 'light');
-    document.documentElement.setAttribute('data-theme', next);
-    document.documentElement.style.background = next === 'light' ? '#f4f6fa' : '#0b0f17';
+    root.classList.toggle('light-mode', next === 'light');
+    root.setAttribute('data-theme', next);
+    root.style.background = next === 'light' ? '#f4f6fa' : '#0b0f17';
     document.body.classList.toggle('light-mode', next === 'light');
+    void root.offsetHeight;
+    requestAnimationFrame(() => root.classList.remove('theme-switching'));
     window.electronAPI.storeSet('theme', next);
     window.electronAPI.setTitleBarTheme(next);
   }, [theme]);
@@ -388,10 +454,19 @@ export default function App() {
   }, []);
 
   const handleInstallAppUpdate = useCallback(async () => {
-    toast.info('Downloading Rivulet update...');
-    const res = await window.electronAPI.installAppUpdate?.();
+    setAppUpdateProgress({ stage: 'downloading', percent: 0 });
+    toast.loading('Downloading Rivulet update...', { id: 'app-update', duration: Infinity });
+    const res = await window.electronAPI.installAppUpdate?.((progress) => {
+      setAppUpdateProgress(progress);
+      if (progress?.stage === 'installing') {
+        toast.loading('Installing update & restarting...', { id: 'app-update', duration: Infinity });
+      } else if (typeof progress?.percent === 'number') {
+        toast.loading(`Downloading Rivulet update (${progress.percent}%)...`, { id: 'app-update', duration: Infinity });
+      }
+    });
     if (!res?.success) {
-      toast.error(res?.error || 'Could not install app update');
+      setAppUpdateProgress(null);
+      toast.error(res?.error || 'Could not install app update', { id: 'app-update', duration: 6000 });
     }
   }, []);
 
@@ -447,6 +522,20 @@ export default function App() {
     });
   }, []);
 
+  const bulkRemoveHistory = useCallback((indices) => {
+    const removeSet = new Set(indices);
+    setHistory(prev => {
+      const updated = prev.filter((_, i) => !removeSet.has(i));
+      window.electronAPI.storeSet('history', updated);
+      return updated;
+    });
+  }, []);
+
+  const openPhoneDrop = useCallback((paths = []) => {
+    setPhoneDropPaths(paths);
+    setPhoneDropOpen(true);
+  }, []);
+
   const clearCompleted = useCallback(() => {
     setQueue(prev => prev.filter(i => i.status !== 'done' && i.status !== 'failed'));
   }, []);
@@ -462,7 +551,10 @@ export default function App() {
 
   const handleHandoff = useCallback((filePath, action) => {
     if (!filePath || !action) return;
-    if (action.target === 'studio') {
+    if (action.target === 'player') {
+      setExternalPlayerFile({ filePath });
+      setActiveTab('player');
+    } else if (action.target === 'studio') {
       setExternalStudioFile({
         filePath,
         mode: action.mode || 'convert',
@@ -587,13 +679,11 @@ export default function App() {
       processingRef.current = false;
     });
 
-    const notifyClipUrl = (detectedUrl) => {
-      const clean = String(detectedUrl || '').trim();
-      if (!clean || clean === lastClipRef.current) return;
-      lastClipRef.current = clean;
+    const showClipToast = (clean) => {
       toast('Link copied to clipboard', {
         id: 'clipboard-url',
-        description: clean.length > 52 ? clean.slice(0, 52) + '...' : clean,
+        duration: 15000,
+        description: clean.length > 56 ? clean.slice(0, 56) + '...' : clean,
         action: {
           label: 'Fetch',
           onClick: () => {
@@ -604,7 +694,29 @@ export default function App() {
       });
     };
 
+    const notifyClipUrl = (detectedUrl) => {
+      const clean = String(detectedUrl || '').trim();
+      if (!clean || clean === lastClipRef.current) return;
+      lastClipRef.current = clean;
+      if (!document.hasFocus()) {
+        pendingClipRef.current = clean;
+        return;
+      }
+      pendingClipRef.current = null;
+      showClipToast(clean);
+    };
+
     const offClip = window.electronAPI.onClipboardUrl?.(notifyClipUrl);
+    const offTask = window.electronAPI.onTaskUpdated?.((task) => {
+      if (!task?.id) return;
+      setBackgroundTasks((prev) => {
+        const idx = prev.findIndex((t) => t.id === task.id);
+        if (idx === -1) return [task, ...prev].slice(0, 200);
+        const next = prev.slice();
+        next[idx] = task;
+        return next;
+      });
+    });
     const offOpenFile = window.electronAPI.onAppOpenFile?.((filePath) => {
       routeExternalFiles([filePath]);
     });
@@ -631,6 +743,12 @@ export default function App() {
 
     const onWindowFocus = async () => {
       if (!clipboardWatcher) return;
+      if (pendingClipRef.current) {
+        const pending = pendingClipRef.current;
+        pendingClipRef.current = null;
+        showClipToast(pending);
+        return;
+      }
       try {
         const text = (await window.electronAPI.readClipboard?.())?.trim();
         if (text && (text.startsWith('http://') || text.startsWith('https://') || text.startsWith('magnet:?'))) {
@@ -645,6 +763,7 @@ export default function App() {
       offComplete();
       offError();
       if (offClip) offClip();
+      if (offTask) offTask();
       if (offOpenFile) offOpenFile();
       if (offTrayPaste) offTrayPaste();
       if (offDrop) offDrop();
@@ -751,10 +870,19 @@ export default function App() {
     setActiveTab('downloader');
   }, []);
 
+  const toggleProMode = useCallback(() => {
+    setProMode(prev => {
+      const next = !prev;
+      window.electronAPI.storeSet('proMode', next);
+      return next;
+    });
+  }, []);
+
   const activeDownload = queue.find(i => i.status === 'downloading');
   const activeQueueCount = queue.filter(i => i.status === 'waiting' || i.status === 'downloading').length;
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="app-shell">
       <header className="topbar" data-tauri-drag-region style={isTauri() ? { paddingRight: 12 } : undefined}>
         <div className="brand">
@@ -776,14 +904,32 @@ export default function App() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, WebkitAppRegion: 'no-drag' }}>
+          {activeQueueCount > 0 && (
+            <button
+              type="button"
+              className="kbd-chip"
+              onClick={() => setActiveTab('queue')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                cursor: 'pointer',
+                borderColor: 'var(--accent-border)',
+                color: 'var(--accent-strong)',
+              }}
+              title="Open Download Queue"
+            >
+              <List size={11} /> {activeQueueCount} active
+            </button>
+          )}
           <button
             type="button"
-            className="kbd-chip"
-            onClick={() => setCmdOpen(true)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
-            title="Command Palette (Ctrl+K)"
+            className="btn-icon"
+            onClick={() => setMenuOpen(o => !o)}
+            title={menuOpen ? 'Close Menu' : 'Open Menu'}
+            aria-label={menuOpen ? 'Close Menu' : 'Open Menu'}
           >
-            <Search size={11} /> Ctrl K
+            {menuOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
           {isTauri() && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginLeft: 4 }}>
@@ -815,8 +961,8 @@ export default function App() {
           }}
         >
           <SoftAurora
-            color1="#0284c7"
-            color2="#38bdf8"
+            color1={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c1}
+            color2={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c2}
             speed={0.4}
             brightness={0.65}
             bandHeight={0.55}
@@ -847,6 +993,17 @@ export default function App() {
                 onOpenHistory={() => setActiveTab('history')}
                 onOpenSettings={() => setActiveTab('settings')}
                 onHandoff={handleHandoff}
+                proMode={proMode}
+              />
+            </div>
+            <div style={{ display: activeTab === 'player' ? 'block' : 'none' }}>
+              <MediaPlayer
+                externalFile={externalPlayerFile}
+                onConsumeExternalFile={() => setExternalPlayerFile(null)}
+                history={history}
+                downloadFolder={downloadFolder}
+                onSharePhone={openPhoneDrop}
+                proMode={proMode}
               />
             </div>
             <div style={{ display: activeTab === 'studio' ? 'block' : 'none' }}>
@@ -854,6 +1011,7 @@ export default function App() {
                 downloadFolder={downloadFolder}
                 externalFile={externalStudioFile}
                 onConsumeExternalFile={() => setExternalStudioFile(null)}
+                proMode={proMode}
               />
             </div>
             <div style={{ display: activeTab === 'files' ? 'block' : 'none' }}>
@@ -861,10 +1019,11 @@ export default function App() {
                 downloadFolder={downloadFolder}
                 externalFiles={externalFiles}
                 onConsumeExternalFiles={() => setExternalFiles(null)}
+                proMode={proMode}
               />
             </div>
             <AnimatePresence mode="popLayout">
-              {activeTab !== 'downloader' && activeTab !== 'studio' && activeTab !== 'files' && (
+              {activeTab !== 'downloader' && activeTab !== 'player' && activeTab !== 'studio' && activeTab !== 'files' && (
                 <motion.div
                   key={activeTab}
                   initial={{ opacity: 0, y: 8 }}
@@ -890,14 +1049,20 @@ export default function App() {
                       history={history}
                       onClearHistory={clearHistory}
                       onRemoveItem={removeHistoryItem}
+                      onBulkRemove={bulkRemoveHistory}
                       onRedownload={handleRedownload}
                       onHandoff={handleHandoff}
+                      onSharePhone={openPhoneDrop}
                     />
                   )}
                   {activeTab === 'settings' && (
                     <Settings
                       theme={theme}
                       onToggleTheme={toggleTheme}
+                      proMode={proMode}
+                      onToggleProMode={toggleProMode}
+                      accentColor={accentColor}
+                      onAccentColorChange={changeAccentColor}
                       downloadFolder={downloadFolder}
                       onDownloadFolderChange={changeDownloadFolder}
                       smartFolders={smartFolders}
@@ -922,7 +1087,10 @@ export default function App() {
                       onToggleMiniDropZone={toggleMiniDropZone}
                       autoUpdateEngines={autoUpdateEngines}
                       onToggleAutoUpdateEngines={toggleAutoUpdateEngines}
+                      appVersion={appVersion}
+                      buildNumber={buildNumber}
                       appUpdateInfo={appUpdateInfo}
+                      appUpdateProgress={appUpdateProgress}
                       onCheckAppUpdate={handleCheckAppUpdate}
                       onInstallAppUpdate={handleInstallAppUpdate}
                       onOpenChangelog={() => setChangelogOpen(true)}
@@ -952,7 +1120,7 @@ export default function App() {
       >
         <SegmentedControl
           size="lg"
-          style={{ '--lg-tab-width': '104px' }}
+          style={{ '--lg-tab-width': '96px' }}
           value={activeTab}
           onValueChange={(tab) => {
             setActiveTab(tab);
@@ -1015,7 +1183,14 @@ export default function App() {
           </div>
         </div>
       )}
-      <Toaster theme={theme} richColors position="bottom-right" />
+      <Toaster
+        theme={theme}
+        richColors
+        closeButton
+        visibleToasts={4}
+        position="bottom-right"
+        offset={{ bottom: 88, right: 20 }}
+      />
       {isDraggingFile && (
         <div
           style={{
@@ -1066,6 +1241,11 @@ export default function App() {
         autoUpdateEngines={autoUpdateEngines}
         onToggleAutoUpdateEngines={toggleAutoUpdateEngines}
       />
+      <PhoneDropModal
+        open={phoneDropOpen}
+        initialPaths={phoneDropPaths}
+        onClose={() => setPhoneDropOpen(false)}
+      />
       <CommandPalette
         open={cmdOpen}
         onOpenChange={setCmdOpen}
@@ -1083,6 +1263,71 @@ export default function App() {
           }
         }}
       />
+      <StaggeredMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        items={[
+          {
+            id: 'queue',
+            text: activeQueueCount > 0 ? `Queue (${activeQueueCount})` : 'Queue',
+            icon: List,
+            onClick: () => { setActiveTab('queue'); setMenuOpen(false); },
+          },
+          {
+            id: 'player',
+            text: 'Media Player',
+            icon: PlayCircle,
+            onClick: () => { setActiveTab('player'); setMenuOpen(false); },
+          },
+          {
+            id: 'phonedrop',
+            text: 'Phone Drop',
+            icon: Smartphone,
+            onClick: () => { setMenuOpen(false); openPhoneDrop([]); },
+          },
+          {
+            id: 'settings',
+            text: 'Settings',
+            icon: SettingsIcon,
+            onClick: () => { setActiveTab('settings'); setMenuOpen(false); },
+          },
+          {
+            id: 'cmdk',
+            text: 'Command Palette',
+            icon: Search,
+            hint: 'Ctrl+K',
+            onClick: () => { setMenuOpen(false); setCmdOpen(true); },
+          },
+        ]}
+        footer={
+          <>
+            <div className="sm-about-title">About Rivulet · v{appVersion}</div>
+            <div className="sm-about-desc">
+              All-in-one local media &amp; file utility. Built for speed, privacy, and zero-clutter workflows.
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
+                About &amp; Legal
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setMenuOpen(false); setShowSetup(true); }}>
+                Setup Guide
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setMenuOpen(false); setShowChangelog(true); }}>
+                What&apos;s New
+              </button>
+            </div>
+          </>
+        }
+      />
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        appVersion={appVersion}
+        buildNumber={buildNumber}
+        onOpenSetup={() => setShowSetup(true)}
+        onOpenChangelog={() => setShowChangelog(true)}
+      />
     </div>
+    </MotionConfig>
   );
 }
