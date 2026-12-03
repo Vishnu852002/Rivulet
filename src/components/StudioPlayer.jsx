@@ -2,13 +2,14 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import {
   Play, Pause, Volume2, VolumeX, Maximize2, RotateCcw, RotateCw,
-  Scissors, Music, Gauge, Repeat, PictureInPicture2,
+  Scissors, Music, Gauge, Repeat, PictureInPicture2, Camera, StepBack, StepForward,
 } from 'lucide-react';
 import { Glass } from 'glisse';
 import { isTauri } from '../lib/bridge';
 
 const AUDIO_EXTS = ['mp3', 'm4a', 'flac', 'wav', 'opus', 'aac', 'ogg'];
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const FRAME_STEP = 1 / 30;
 
 function formatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
@@ -33,6 +34,14 @@ export default function StudioPlayer({
   onSetTrimStart,
   onSetTrimEnd,
   onDurationDetected,
+  onTimeChange,
+  externalSeek,
+  activeCaption = '',
+  sponsorSegments = [],
+  autoSkipSponsors = false,
+  aspectOverlay = '16:9',
+  enableProControls = false,
+  onFrameGrab,
 }) {
   const mediaRef = useRef(null);
   const wrapRef = useRef(null);
@@ -46,7 +55,7 @@ export default function StudioPlayer({
   const [loop, setLoop] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
-  const [speedIdx, setSpeedIdx] = useState(1);
+  const [speedIdx, setSpeedIdx] = useState(2);
   const [hoverInfo, setHoverInfo] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [mediaError, setMediaError] = useState(false);
@@ -80,7 +89,42 @@ export default function StudioPlayer({
     const clamped = Math.max(0, Math.min(duration || el.duration || 0, sec));
     el.currentTime = clamped;
     setCurrentTime(clamped);
-  }, [duration]);
+    onTimeChange?.(clamped);
+  }, [duration, onTimeChange]);
+
+  useEffect(() => {
+    if (externalSeek && Number.isFinite(externalSeek.sec)) {
+      seekTo(externalSeek.sec);
+    }
+  }, [externalSeek, seekTo]);
+
+  const stepFrame = useCallback((dir) => {
+    const el = mediaRef.current;
+    if (!el) return;
+    if (!el.paused) {
+      el.pause();
+      setPlaying(false);
+    }
+    seekTo((el.currentTime || 0) + dir * FRAME_STEP);
+  }, [seekTo]);
+
+  const captureFrame = useCallback(async () => {
+    const el = mediaRef.current;
+    if (!el || isAudio || !onFrameGrab) return;
+    const w = el.videoWidth || 1280;
+    const h = el.videoHeight || 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(el, 0, 0, w, h);
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      onFrameGrab(Array.from(buf), el.currentTime || 0);
+    }, 'image/png');
+  }, [isAudio, onFrameGrab]);
 
   const seekFromClientX = useCallback((clientX) => {
     const track = scrubRef.current;
@@ -221,11 +265,20 @@ export default function StudioPlayer({
       } else if (key === 'o' && onSetTrimEnd) {
         e.preventDefault();
         onSetTrimEnd(currentTime);
+      } else if (key === 'n' && !isAudio) {
+        e.preventDefault();
+        stepFrame(1);
+      } else if (key === 'p' && !isAudio) {
+        e.preventDefault();
+        stepFrame(-1);
+      } else if (key === 's' && !isAudio && onFrameGrab) {
+        e.preventDefault();
+        captureFrame();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [filePath, currentTime, volume, isAudio, togglePlay, seekTo, handleVolume, toggleMute, toggleFullscreen, onSetTrimStart, onSetTrimEnd]);
+  }, [filePath, currentTime, volume, isAudio, togglePlay, seekTo, handleVolume, toggleMute, toggleFullscreen, onSetTrimStart, onSetTrimEnd, stepFrame, captureFrame, onFrameGrab]);
 
   const pct = duration > 0 ? (currentTime / duration) * 100 : 0;
   const trimLeftPct = duration > 0 && trimStartSec > 0 ? Math.min(100, (trimStartSec / duration) * 100) : 0;
@@ -244,7 +297,7 @@ export default function StudioPlayer({
         onClick={togglePlay}
         onDoubleClick={!isAudio ? toggleFullscreen : undefined}
       >
-        {isAudio ? (
+        {isAudio && src ? (
           <audio
             ref={mediaRef}
             src={src}
@@ -257,11 +310,24 @@ export default function StudioPlayer({
               setDuration(d);
               onDurationDetected?.(d);
             }}
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+            onTimeUpdate={(e) => {
+              const t = e.currentTarget.currentTime;
+              if (autoSkipSponsors && sponsorSegments.length > 0) {
+                const hit = sponsorSegments.find(seg => t >= seg.segment[0] && t < seg.segment[1] - 0.15);
+                if (hit) {
+                  e.currentTarget.currentTime = hit.segment[1];
+                  setCurrentTime(hit.segment[1]);
+                  onTimeChange?.(hit.segment[1]);
+                  return;
+                }
+              }
+              setCurrentTime(t);
+              onTimeChange?.(t);
+            }}
             onEnded={() => setPlaying(false)}
             onError={() => setMediaError(true)}
           />
-        ) : (
+        ) : !isAudio && src ? (
           <video
             ref={mediaRef}
             className="riv-player-video"
@@ -275,11 +341,24 @@ export default function StudioPlayer({
               setDuration(d);
               onDurationDetected?.(d);
             }}
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+            onTimeUpdate={(e) => {
+              const t = e.currentTarget.currentTime;
+              if (autoSkipSponsors && sponsorSegments.length > 0) {
+                const hit = sponsorSegments.find(seg => t >= seg.segment[0] && t < seg.segment[1] - 0.15);
+                if (hit) {
+                  e.currentTarget.currentTime = hit.segment[1];
+                  setCurrentTime(hit.segment[1]);
+                  onTimeChange?.(hit.segment[1]);
+                  return;
+                }
+              }
+              setCurrentTime(t);
+              onTimeChange?.(t);
+            }}
             onEnded={() => setPlaying(false)}
             onError={() => setMediaError(true)}
           />
-        )}
+        ) : null}
 
         {isAudio && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '0 24px', textAlign: 'center' }}>
@@ -297,7 +376,54 @@ export default function StudioPlayer({
           </div>
         )}
 
-        {mediaError && (
+        {!isAudio && aspectOverlay && aspectOverlay !== '16:9' && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              style={{
+                height: '88%',
+                aspectRatio: aspectOverlay === '9:16' ? '9 / 16' : '1 / 1',
+                border: '2px dashed var(--accent)',
+                borderRadius: 10,
+                boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.48)',
+              }}
+            />
+          </div>
+        )}
+
+        {activeCaption && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 18,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              maxWidth: '84%',
+              padding: '6px 14px',
+              borderRadius: 8,
+              background: 'rgba(6, 8, 12, 0.82)',
+              color: '#f8fafc',
+              fontSize: 14,
+              fontWeight: 550,
+              textAlign: 'center',
+              lineHeight: 1.4,
+              pointerEvents: 'none',
+              backdropFilter: 'blur(8px)',
+            }}
+          >
+            {activeCaption}
+          </div>
+        )}
+
+        {src && mediaError && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(5,7,10,0.82)', color: '#94a3b8', fontSize: 12.5 }}>
             Preview unavailable for this codec — FFmpeg can still process it.
           </div>
@@ -340,6 +466,27 @@ export default function StudioPlayer({
           onMouseLeave={() => setHoverInfo(null)}
         >
           <div className="riv-scrub-rail">
+            {duration > 0 && sponsorSegments.map((seg, i) => {
+              const sPct = Math.max(0, Math.min(100, (seg.segment[0] / duration) * 100));
+              const ePct = Math.max(sPct, Math.min(100, (seg.segment[1] / duration) * 100));
+              return (
+                <div
+                  key={i}
+                  title={`${seg.category || 'sponsor'} (${formatTime(seg.segment[0])}–${formatTime(seg.segment[1])})`}
+                  style={{
+                    position: 'absolute',
+                    top: -1,
+                    bottom: -1,
+                    left: `${sPct}%`,
+                    width: `${Math.max(0.8, ePct - sPct)}%`,
+                    background: '#22c55e',
+                    borderRadius: 99,
+                    opacity: 0.8,
+                    zIndex: 2,
+                  }}
+                />
+              );
+            })}
             {showTrimBand && (
               <div
                 className="riv-scrub-trim-band"
@@ -367,6 +514,16 @@ export default function StudioPlayer({
             <button type="button" className="riv-ctrl-btn" onClick={() => seekTo(currentTime + 5)} title="Forward 5s">
               5s <RotateCw size={12} />
             </button>
+            {enableProControls && !isAudio && (
+              <>
+                <button type="button" className="riv-ctrl-btn" onClick={() => stepFrame(-1)} title="Previous Frame (P)">
+                  <StepBack size={12} />
+                </button>
+                <button type="button" className="riv-ctrl-btn" onClick={() => stepFrame(1)} title="Next Frame (N)">
+                  <StepForward size={12} />
+                </button>
+              </>
+            )}
             <span className="tabular" style={{ fontSize: 12, color: '#cbd5e1', marginLeft: 4 }}>
               {formatTime(currentTime)} <span style={{ color: '#64748b' }}>/ {formatTime(duration)}</span>
             </span>
@@ -401,6 +558,11 @@ export default function StudioPlayer({
             >
               <Repeat size={12} />
             </button>
+            {enableProControls && !isAudio && onFrameGrab && (
+              <button type="button" className="riv-ctrl-btn" onClick={captureFrame} title="Save Frame Snapshot (S)">
+                <Camera size={12} />
+              </button>
+            )}
             <button type="button" className="riv-ctrl-btn" onClick={cycleSpeed} title="Playback Speed">
               <Gauge size={12} /> {SPEEDS[speedIdx]}x
             </button>
