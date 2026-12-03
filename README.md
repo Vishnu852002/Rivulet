@@ -85,7 +85,7 @@ Rivulet is currently unsigned (no commercial code-signing certificate), so Windo
 
 <div align="center">
 
-Made by **[Vishnuvee](https://vishnuvee.com)** · [X (@vishnuvee)](https://x.com/vishnuvee) · [MIT License](LICENSE)
+Made by **[Vishnuvee](https://vishnuvee.com)** · [X (@Vishnu852002)](https://x.com/Vishnu852002) · [MIT License](LICENSE)
 
 </div>
 
