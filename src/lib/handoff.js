@@ -30,29 +30,29 @@ export function getHandoffActions(filePath, fallbackFormat = '') {
 
   if (kind === 'video') {
     return [
-      { id: 'compress', label: 'Compress', target: 'studio', mode: 'compress', outputFormat: 'mp4' },
-      { id: 'trim', label: 'Trim', target: 'studio', mode: 'trim' },
-      { id: 'mp3', label: 'Extract MP3', target: 'studio', mode: 'convert', outputFormat: 'mp3' },
+      { id: 'compress', icon: 'compress', label: 'Compress', target: 'studio', mode: 'compress', outputFormat: 'mp4' },
+      { id: 'trim', icon: 'trim', label: 'Trim', target: 'studio', mode: 'trim' },
+      { id: 'mp3', icon: 'mp3', label: 'Extract MP3', target: 'studio', mode: 'convert', outputFormat: 'mp3' },
     ];
   }
   if (kind === 'audio') {
     return [
-      { id: 'normalize', label: 'Normalize', target: 'studio', mode: 'normalize' },
-      { id: 'trim', label: 'Trim', target: 'studio', mode: 'trim' },
-      { id: 'convert', label: 'Convert', target: 'studio', mode: 'convert', outputFormat: 'mp3' },
+      { id: 'normalize', icon: 'normalize', label: 'Normalize', target: 'studio', mode: 'normalize' },
+      { id: 'trim', icon: 'trim', label: 'Trim', target: 'studio', mode: 'trim' },
+      { id: 'convert', icon: 'convert', label: 'Convert', target: 'studio', mode: 'convert', outputFormat: 'mp3' },
     ];
   }
   if (kind === 'image') {
     return [
-      { id: 'exif', label: 'Strip EXIF', target: 'files', mode: 'exif' },
-      { id: 'convert', label: 'Convert', target: 'files', mode: 'img-convert' },
-      { id: 'ocr', label: 'OCR Text', target: 'files', mode: 'ocr' },
+      { id: 'exif', icon: 'exif', label: 'Strip EXIF', target: 'files', mode: 'exif' },
+      { id: 'convert', icon: 'convert', label: 'Convert', target: 'files', mode: 'img-convert' },
+      { id: 'ocr', icon: 'ocr', label: 'OCR Text', target: 'files', mode: 'ocr' },
     ];
   }
   if (kind === 'pdf') {
     return [
-      { id: 'split', label: 'Split PDF', target: 'files', mode: 'pdf-split' },
-      { id: 'merge', label: 'Merge PDF', target: 'files', mode: 'pdf-merge' },
+      { id: 'split', icon: 'split', label: 'Split PDF', target: 'files', mode: 'pdf-split' },
+      { id: 'merge', icon: 'merge', label: 'Merge PDF', target: 'files', mode: 'pdf-merge' },
     ];
   }
   return [];

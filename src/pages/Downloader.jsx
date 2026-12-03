@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   Link2, AlertCircle, Scissors, Download, ClipboardPaste,
-  Settings2, ChevronDown, FolderDown, Sparkles, Film, Folder, ArrowUpRight, Images, Music, FileDown, Wand2, LogIn, Check, Video, Image as ImageIcon, Maximize2, ChevronLeft, ChevronRight, X, ListPlus, Rss, RefreshCw, Trash2
+  Settings2, ChevronDown, FolderDown, Sparkles, Film, Folder, ArrowUpRight, Images, Music, FileDown, Wand2, LogIn, Check, Video, Image as ImageIcon, Maximize2, ChevronLeft, ChevronRight, X, ListPlus, Rss, RefreshCw, Trash2,
+  Monitor, Zap, Disc3, AudioLines, Headphones, Radio
 } from 'lucide-react';
 import { toast } from 'sonner';
 import * as Slider from '@radix-ui/react-slider';
@@ -13,7 +14,9 @@ import VideoPreview from '../components/VideoPreview';
 import AppleCarousel from '../components/AppleCarousel';
 import PageHeader from '../components/PageHeader';
 import SurfaceCard from '../components/SurfaceCard';
-import { getHandoffActions } from '../lib/handoff';
+import HandoffIcon from '../components/HandoffIcon';
+import CircularGallery from '../components/reactbits/CircularGallery';
+import { getHandoffActions, getFileKind } from '../lib/handoff';
 
 function humanizeError(raw) {
   const msg = String(raw || '');
@@ -108,18 +111,18 @@ const MODES = [
 ];
 
 const MUSIC_PRESETS = [
-  { id: 'mp3-art', label: 'MP3 (320k + Art)', format: 'mp3', quality: 'best', embedThumbnail: true },
-  { id: 'flac', label: 'FLAC Lossless', format: 'flac', quality: 'best', embedThumbnail: false },
-  { id: 'm4a', label: 'M4A', format: 'm4a', quality: 'best', embedThumbnail: false },
-  { id: 'opus', label: 'Opus', format: 'opus', quality: 'best', embedThumbnail: false },
+  { id: 'mp3-art', label: 'MP3 (320k + Art)', icon: Disc3, format: 'mp3', quality: 'best', embedThumbnail: true },
+  { id: 'flac', label: 'FLAC Lossless', icon: AudioLines, format: 'flac', quality: 'best', embedThumbnail: false },
+  { id: 'm4a', label: 'M4A', icon: Headphones, format: 'm4a', quality: 'best', embedThumbnail: false },
+  { id: 'opus', label: 'Opus', icon: Radio, format: 'opus', quality: 'best', embedThumbnail: false },
 ];
 
 const PRESETS = [
-  { id: 'mp4-1080', label: '1080p MP4', format: 'mp4', quality: '1080', embedThumbnail: false },
-  { id: 'mp4-best', label: 'Best MP4', format: 'mp4', quality: 'best', embedThumbnail: false },
-  { id: 'mp4-4k', label: '4K MP4', format: 'mp4', quality: '2160', embedThumbnail: false },
-  { id: 'mp3-art', label: 'MP3 + Art', format: 'mp3', quality: 'best', embedThumbnail: true },
-  { id: 'flac', label: 'FLAC Lossless', format: 'flac', quality: 'best', embedThumbnail: false },
+  { id: 'mp4-1080', label: '1080p MP4', icon: Monitor, format: 'mp4', quality: '1080', embedThumbnail: false },
+  { id: 'mp4-best', label: 'Best MP4', icon: Zap, format: 'mp4', quality: 'best', embedThumbnail: false },
+  { id: 'mp4-4k', label: '4K MP4', icon: Maximize2, format: 'mp4', quality: '2160', embedThumbnail: false },
+  { id: 'mp3-art', label: 'MP3 + Art', icon: Disc3, format: 'mp3', quality: 'best', embedThumbnail: true },
+  { id: 'flac', label: 'FLAC Lossless', icon: AudioLines, format: 'flac', quality: 'best', embedThumbnail: false },
 ];
 
 const FORMATS = [
@@ -187,6 +190,13 @@ export default function Downloader({
 }) {
   const [mode, setMode] = useState('auto');
   const [url, setUrl] = useState('');
+  const [lightboxItem, setLightboxItem] = useState(null);
+
+  useEffect(() => {
+    if (mode === 'auto' && /open\.spotify\.com|spotify\.com/i.test(url || '')) {
+      setMode('music');
+    }
+  }, [url, mode]);
   const [metadata, setMetadata] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -804,6 +814,7 @@ export default function Downloader({
       <div className="preset-strip">
         {(mode === 'music' ? MUSIC_PRESETS : PRESETS).map(p => {
           const isActive = format === p.format && quality === p.quality && (p.format !== 'mp3' || embedThumbnail === p.embedThumbnail);
+          const PresetIcon = p.icon;
           return (
             <button
               key={p.id}
@@ -811,7 +822,7 @@ export default function Downloader({
               className={`preset-chip ${isActive ? 'active' : ''}`}
               onClick={() => applyPreset(p)}
             >
-              <Sparkles size={11} />
+              <PresetIcon size={12} strokeWidth={2} />
               {p.label}
             </button>
           );
@@ -1340,61 +1351,100 @@ export default function Downloader({
           )}
         </SurfaceCard>
 
-        {recentHistory.length > 0 && (
-          <div style={{ marginTop: 22 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <span className="section-label" style={{ marginBottom: 0 }}>Recent Downloads</span>
-              <button className="btn btn-ghost btn-sm" onClick={onOpenHistory} type="button">
-                View all <ArrowUpRight size={13} />
-              </button>
-            </div>
-            <div className="list-stack">
-              {recentHistory.map((item, idx) => (
-                <div key={item.id || idx} className="list-row" style={{ padding: '9px 12px' }}>
-                  {item.thumbnail ? (
-                    <img className="list-thumb" style={{ width: 64, height: 36 }} src={item.thumbnail} alt="" onError={e => { e.target.style.display = 'none'; }} />
-                  ) : (
-                    <div className="list-thumb" style={{ width: 64, height: 36 }}><Film size={15} /></div>
-                  )}
-                  <div className="list-body">
-                    <div
-                      className={`list-title ${item.filePath ? 'clickable' : ''}`}
-                      onClick={() => item.filePath && window.electronAPI.openPath(item.filePath)}
-                    >
-                      {item.title || 'Untitled'}
-                    </div>
-                    {item.filePath && onHandoff && (() => {
-                      const handoffs = getHandoffActions(item.filePath, item.format);
-                      return handoffs.length > 0 ? (
-                        <div className="handoff-row">
-                          {handoffs.map(action => (
-                            <button
-                              key={action.id}
-                              type="button"
-                              className="handoff-chip"
-                              onClick={() => onHandoff(item.filePath, action)}
-                            >
-                              <Sparkles size={10} /> {action.label}
-                            </button>
-                          ))}
-                        </div>
-                      ) : null;
-                    })()}
-                  </div>
-                  <div className="list-actions">
-                    {item.format && <span className="pill">{item.format.toUpperCase()}</span>}
-                    {item.filePath && (
-                      <button className="btn-icon" onClick={() => window.electronAPI.showItemInFolder(item.filePath)} title="Show in Folder" type="button">
-                        <Folder size={14} />
-                      </button>
-                    )}
-                  </div>
+        {(allHistory.length > 0 ? allHistory.slice(0, 10) : recentHistory.slice(0, 10)).length > 0 && (() => {
+          const recentTen = allHistory.length > 0 ? allHistory.slice(0, 10) : recentHistory.slice(0, 10);
+          return (
+            <div style={{ marginTop: 22 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <span className="section-label" style={{ marginBottom: 0 }}>Recent Downloads ({recentTen.length})</span>
+                <button className="btn btn-ghost btn-sm" onClick={onOpenHistory} type="button">
+                  View all <ArrowUpRight size={13} />
+                </button>
+              </div>
+              {recentTen.filter(i => i.thumbnail).length >= 4 && (
+                <div style={{ marginBottom: 8 }}>
+                  <CircularGallery
+                    items={recentTen
+                      .filter(i => i.thumbnail)
+                      .map(i => ({
+                        image: i.thumbnail,
+                        text: (i.title || 'Untitled').slice(0, 24),
+                        raw: i,
+                      }))}
+                    bend={2}
+                    borderRadius={0.23}
+                    scrollEase={0.03}
+                    autoScroll={1}
+                    onItemClick={(card) => {
+                      const item = card?.raw;
+                      if (!item?.filePath) return;
+                      const kind = getFileKind(item.filePath, item.format);
+                      if (kind === 'image') {
+                        setLightboxItem(item);
+                        return;
+                      }
+                      if (onHandoff) {
+                        onHandoff(item.filePath, { target: 'player' });
+                      } else {
+                        window.electronAPI.openPath(item.filePath);
+                      }
+                    }}
+                  />
                 </div>
-              ))}
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
         </>
+      )}
+      {lightboxItem && (
+        <div
+          onClick={() => setLightboxItem(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9998,
+            background: 'rgba(4, 7, 13, 0.92)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 28,
+            cursor: 'zoom-out',
+          }}
+        >
+          <img
+            src={(lightboxItem.filePath && window.electronAPI?.toAssetUrl?.(lightboxItem.filePath)) || lightboxItem.thumbnail}
+            alt={lightboxItem.title || ''}
+            decoding="async"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '90vw',
+              maxHeight: '86vh',
+              borderRadius: 16,
+              objectFit: 'contain',
+              boxShadow: '0 24px 80px rgba(0, 0, 0, 0.65)',
+              cursor: 'default',
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => setLightboxItem(null)}
+            aria-label="Close image"
+            style={{
+              position: 'fixed',
+              top: 18,
+              right: 22,
+              background: 'transparent',
+              border: 'none',
+              color: 'rgba(255, 255, 255, 0.72)',
+              fontSize: 22,
+              cursor: 'pointer',
+              padding: 8,
+            }}
+          >
+            ✕
+          </button>
+        </div>
       )}
     </div>
   );

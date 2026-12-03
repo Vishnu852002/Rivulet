@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Film, AlertCircle, Pause, Play, Trash2, RotateCcw, Folder, ExternalLink, Sparkles } from 'lucide-react';
+import { Film, AlertCircle, Pause, Play, Trash2, RotateCcw, Folder, ExternalLink } from 'lucide-react';
 import ProgressBar from './ProgressBar';
+import HandoffIcon from './HandoffIcon';
 import { getHandoffActions } from '../lib/handoff';
 
 const STATUS_PILLS = {
@@ -97,7 +98,7 @@ export default function QueueItem({ item, onCancel, onRemove, onPause, onResume,
                 className="handoff-chip"
                 onClick={() => onHandoff(item.filePath, action)}
               >
-                <Sparkles size={10} /> {action.label}
+                <HandoffIcon icon={action.icon} size={11} /> {action.label}
               </button>
             ))}
           </div>
