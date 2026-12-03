@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Moon, Sun, RefreshCw, AlertCircle, CheckCircle, Folder, FileKey2, X, LogIn, Sparkles } from 'lucide-react';
+import { Moon, Sun, RefreshCw, AlertCircle, CheckCircle, Folder, FileKey2, X, LogIn, Sparkles, Download, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import RadixSelect from '../components/RadixSelect';
 import PageHeader from '../components/PageHeader';
 import InfiniteSlider from '../components/InfiniteSlider';
+import SquishSwitch from '../components/reactbits/SquishSwitch';
+
+const ACCENT_SWATCHES = [
+  { id: 'cyan', label: 'Cyan', color: '#38bdf8' },
+  { id: 'emerald', label: 'Emerald', color: '#34d399' },
+  { id: 'violet', label: 'Violet', color: '#a78bfa' },
+  { id: 'amber', label: 'Amber', color: '#fbbf24' },
+  { id: 'rose', label: 'Rose', color: '#fb7185' },
+];
 
 const BROWSERS = [
   { value: 'none', label: 'None (default)' },
@@ -17,6 +26,8 @@ const BROWSERS = [
 
 export default function Settings({
   theme, onToggleTheme,
+  proMode = false, onToggleProMode,
+  accentColor = 'cyan', onAccentColorChange,
   downloadFolder, onDownloadFolderChange,
   smartFolders, onToggleSmartFolders,
   speedLimit, onSpeedLimitChange,
@@ -29,7 +40,8 @@ export default function Settings({
   clipboardWatcher, onToggleClipboardWatcher,
   miniDropZone = false, onToggleMiniDropZone,
   autoUpdateEngines = true, onToggleAutoUpdateEngines,
-  appUpdateInfo = null, onCheckAppUpdate, onInstallAppUpdate,
+  appVersion = '2.1.1', buildNumber = '0',
+  appUpdateInfo = null, appUpdateProgress = null, onCheckAppUpdate, onInstallAppUpdate,
   onOpenChangelog,
   onOpenSetup,
   onUpdateStatusChange,
@@ -58,6 +70,24 @@ export default function Settings({
   useEffect(() => {
     setLocalSpeed(speedLimit || '');
   }, [speedLimit]);
+
+  const handleDetectBrowser = async () => {
+    try {
+      const res = await window.electronAPI.detectBestBrowser?.();
+      if (res?.name && res.name !== 'none') {
+        onCookiesBrowserChange?.(res.name);
+        if (res.readable) {
+          toast.success(`Detected ${res.name} (cookies readable)`);
+        } else {
+          toast.warning(`Detected ${res.name}, but its cookie DB is locked — close ${res.name} or use Sign in`);
+        }
+      } else {
+        toast.info('No supported browser cookie database found — use Sign in below');
+      }
+    } catch {
+      toast.error('Could not detect browser');
+    }
+  };
 
   const handleBrowseFolder = async () => {
     const folder = await window.electronAPI.selectFolder();
@@ -174,20 +204,56 @@ export default function Settings({
       <div className="surface" style={{ marginBottom: 20 }}>
         <div className="setting-row">
           <div>
+            <div className="setting-title">Pro Mode</div>
+            <div className="setting-desc">
+              {proMode
+                ? 'Showing advanced controls (SponsorBlock, frame-stepping, custom bitrates)'
+                : 'Simple plain-English mode — advanced controls are tucked away'}
+            </div>
+          </div>
+          <SquishSwitch checked={proMode} onChange={onToggleProMode} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
+        </div>
+
+        <div className="setting-row">
+          <div>
             <div className="setting-title">Appearance</div>
             <div className="setting-desc" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {theme === 'dark' ? <><Moon size={13} /> Dark mode</> : <><Sun size={13} /> Light mode</>}
             </div>
           </div>
-          <button
-            className={`switch ${theme === 'dark' ? 'active' : ''}`}
-            onClick={onToggleTheme}
-            id="theme-toggle"
-            type="button"
-            aria-label="Toggle theme"
-          >
-            <div className="switch-knob" />
-          </button>
+          <SquishSwitch checked={theme === 'dark'} onChange={onToggleTheme} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">Accent Color</div>
+            <div className="setting-desc">Tints buttons, active pills, and the ambient aurora</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {ACCENT_SWATCHES.map(sw => {
+              const active = accentColor === sw.id;
+              return (
+                <button
+                  key={sw.id}
+                  type="button"
+                  title={sw.label}
+                  aria-label={`Accent ${sw.label}`}
+                  onClick={() => onAccentColorChange?.(sw.id)}
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 99,
+                    background: sw.color,
+                    border: active ? '2px solid #ffffff' : '2px solid transparent',
+                    boxShadow: active ? `0 0 0 2px ${sw.color}` : 'none',
+                    cursor: 'pointer',
+                    transition: 'transform 0.15s ease',
+                    transform: active ? 'scale(1.12)' : 'scale(1)',
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
 
         <div className="setting-row">
@@ -207,14 +273,7 @@ export default function Settings({
             <div className="setting-title">Smart Output Subfolders</div>
             <div className="setting-desc">Automatically sort Quick Downloads into Videos, Images, Music, and Files</div>
           </div>
-          <button
-            className={`switch ${smartFolders ? 'active' : ''}`}
-            onClick={() => onToggleSmartFolders(!smartFolders)}
-            type="button"
-            aria-label="Toggle smart output subfolders"
-          >
-            <div className="switch-knob" />
-          </button>
+          <SquishSwitch checked={smartFolders} onChange={() => onToggleSmartFolders(!smartFolders)} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
         </div>
 
         <div className="setting-row">
@@ -239,14 +298,7 @@ export default function Settings({
             <div className="setting-title">Launch at Windows Startup</div>
             <div className="setting-desc">Start Rivulet quietly in the tray when you sign in to Windows</div>
           </div>
-          <button
-            className={`switch ${launchAtStartup ? 'active' : ''}`}
-            onClick={() => onToggleLaunchAtStartup?.(!launchAtStartup)}
-            type="button"
-            aria-label="Toggle launch at Windows startup"
-          >
-            <div className="switch-knob" />
-          </button>
+          <SquishSwitch checked={launchAtStartup} onChange={() => onToggleLaunchAtStartup?.(!launchAtStartup)} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
         </div>
 
         <div className="setting-row">
@@ -254,14 +306,7 @@ export default function Settings({
             <div className="setting-title">Minimize to System Tray</div>
             <div className="setting-desc">Keep Rivulet in the tray when closed so clipboard watcher stays active</div>
           </div>
-          <button
-            className={`switch ${minimizeToTray ? 'active' : ''}`}
-            onClick={() => onToggleMinimizeToTray(!minimizeToTray)}
-            type="button"
-            aria-label="Toggle minimize to system tray"
-          >
-            <div className="switch-knob" />
-          </button>
+          <SquishSwitch checked={minimizeToTray} onChange={() => onToggleMinimizeToTray(!minimizeToTray)} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
         </div>
 
         <div className="setting-row">
@@ -269,19 +314,16 @@ export default function Settings({
             <div className="setting-title">Windows Explorer Right-Click (&quot;Send to Rivulet&quot;)</div>
             <div className="setting-desc">Right-click any file in Explorer to open it in Rivulet</div>
           </div>
-          <button
-            className={`switch ${contextMenuEnabled ? 'active' : ''}`}
-            onClick={async () => {
+          <SquishSwitch
+            checked={contextMenuEnabled}
+            onChange={async () => {
               const next = !contextMenuEnabled;
               await window.electronAPI.setContextMenu?.(next);
               setContextMenuEnabled(next);
               toast.success(next ? 'Added to Windows right-click menu' : 'Removed from right-click menu');
             }}
-            type="button"
-            aria-label="Toggle Windows Explorer right-click menu"
-          >
-            <div className="switch-knob" />
-          </button>
+            width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff"
+          />
         </div>
 
         <div className="setting-row">
@@ -289,14 +331,7 @@ export default function Settings({
             <div className="setting-title">Clipboard Link Watcher</div>
             <div className="setting-desc">Pop a quick Fetch toast when you copy a supported URL</div>
           </div>
-          <button
-            className={`switch ${clipboardWatcher ? 'active' : ''}`}
-            onClick={() => onToggleClipboardWatcher(!clipboardWatcher)}
-            type="button"
-            aria-label="Toggle clipboard link watcher"
-          >
-            <div className="switch-knob" />
-          </button>
+          <SquishSwitch checked={clipboardWatcher} onChange={() => onToggleClipboardWatcher(!clipboardWatcher)} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
         </div>
 
         <div className="setting-row">
@@ -304,14 +339,7 @@ export default function Settings({
             <div className="setting-title">Floating Mini Drop-Zone</div>
             <div className="setting-desc">Show a compact glass pill in the corner for quick paste or file drops</div>
           </div>
-          <button
-            className={`switch ${miniDropZone ? 'active' : ''}`}
-            onClick={() => onToggleMiniDropZone?.(!miniDropZone)}
-            type="button"
-            aria-label="Toggle floating mini drop-zone"
-          >
-            <div className="switch-knob" />
-          </button>
+          <SquishSwitch checked={miniDropZone} onChange={() => onToggleMiniDropZone?.(!miniDropZone)} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
         </div>
 
         <div className="setting-row">
@@ -338,12 +366,22 @@ export default function Settings({
             <div className="setting-title">Use Cookies from Browser</div>
             <div className="setting-desc">Access age-gated, Instagram, X, or members-only links</div>
           </div>
-          <RadixSelect
-            value={cookiesBrowser || 'none'}
-            onValueChange={onCookiesBrowserChange}
-            options={BROWSERS}
-            style={{ width: 210 }}
-          />
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleDetectBrowser}
+              title="Auto-detect installed browser with readable cookies"
+            >
+              <Wand2 size={13} /> Detect
+            </button>
+            <RadixSelect
+              value={cookiesBrowser || 'none'}
+              onValueChange={onCookiesBrowserChange}
+              options={BROWSERS}
+              style={{ width: 190 }}
+            />
+          </div>
         </div>
 
         <div className="setting-row">
@@ -497,12 +535,21 @@ export default function Settings({
           <div>
             <div className="setting-title">Rivulet</div>
             <div className="setting-desc">
-              v2.0.0 · All-in-One Media &amp; File Utility
+              v{appVersion} (Build {buildNumber}) · All-in-One Media &amp; File Utility
               {appUpdateInfo?.available ? ` · v${appUpdateInfo.version} ready` : ''}
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {appUpdateInfo?.available ? (
+            {appUpdateProgress ? (
+              <button className="btn btn-primary btn-sm" disabled type="button">
+                <RefreshCw size={13} className="spin" />{' '}
+                {appUpdateProgress.stage === 'installing'
+                  ? 'Installing...'
+                  : typeof appUpdateProgress.percent === 'number'
+                    ? `Updating ${appUpdateProgress.percent}%`
+                    : 'Downloading...'}
+              </button>
+            ) : appUpdateInfo?.available ? (
               <button className="btn btn-primary btn-sm" onClick={onInstallAppUpdate} type="button">
                 <Download size={13} /> Update to v{appUpdateInfo.version}
               </button>

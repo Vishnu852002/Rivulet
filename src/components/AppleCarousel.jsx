@@ -148,10 +148,10 @@ export default function AppleCarousel({ title = "", uploader = "", items = [], s
             >
               <motion.div
                 onClick={e => e.stopPropagation()}
-                initial={{ opacity: 0, scale: 0.94 }}
+                initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.94 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                exit={{ opacity: 0, scale: 0.99 }}
+                transition={{ type: 'spring', duration: 0.35, bounce: 0 }}
                 style={{
                   maxWidth: '84vw',
                   maxHeight: '84vh',

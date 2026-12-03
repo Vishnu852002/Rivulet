@@ -97,7 +97,7 @@ export default function SetupWizardModal({
           initialStep={1}
           onFinalStepCompleted={onClose}
           theme={isLight ? 'light' : 'dark'}
-          accentColor="#0ea5e9"
+          accentColor="var(--accent-strong)"
           backButtonText="Back"
           nextButtonText="Continue"
           completeButtonText="Start Using Rivulet"

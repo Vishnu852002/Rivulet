@@ -33,10 +33,10 @@ export default function ChangelogModal({ open, version, onClose }) {
           <motion.div
             className="cmdk-dialog"
             style={{ width: 'min(520px, 92vw)', padding: 24 }}
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
+            initial={{ opacity: 0, scale: 0.98, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+            exit={{ opacity: 0, scale: 0.99, y: 8 }}
+            transition={{ type: 'spring', duration: 0.35, bounce: 0 }}
             onClick={e => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
@@ -46,7 +46,7 @@ export default function ChangelogModal({ open, version, onClose }) {
                 </div>
                 <div>
                   <h2 style={{ fontSize: 17, fontWeight: 650, letterSpacing: '-0.02em' }}>
-                    What&apos;s New in Rivulet v{version || '2.0.0'}
+                    What&apos;s New in Rivulet v{version || (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.1')}
                   </h2>
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     Freshly updated and ready to go

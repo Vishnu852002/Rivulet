@@ -890,7 +890,15 @@ const Masonry = ({
                   if (image?.complete && image.naturalWidth && !loaded.current.has(id)) markLoaded(id);
                 }}
                 onLoad={() => markLoaded(id)}
-                onError={() => markLoaded(id)}
+                onError={event => {
+                  const el = event.currentTarget;
+                  if (item.fallbackImg && !el.dataset.fallbackApplied) {
+                    el.dataset.fallbackApplied = '1';
+                    el.src = item.fallbackImg;
+                    return;
+                  }
+                  markLoaded(id);
+                }}
               />
             </span>
             {captionMode !== 'none' && (item.title || item.description) && (

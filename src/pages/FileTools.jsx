@@ -8,7 +8,7 @@ const toLocalImgSrc = (p) => {
 };
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { Image as ImageIcon, FileText, Files, Globe, Folder, ExternalLink, Upload, ArrowRight, Sparkles, ScanText, ShieldCheck, Copy, Scissors } from 'lucide-react';
+import { Image as ImageIcon, FileText, Files, Globe, Folder, ExternalLink, Upload, ArrowRight, Sparkles, ScanText, ShieldCheck, Copy, Scissors, Save, ArrowUp, ArrowDown, X, Pencil } from 'lucide-react';
 import { SegmentedControl } from 'glisse';
 import RadixSelect from '../components/RadixSelect';
 import PageHeader from '../components/PageHeader';
@@ -31,7 +31,14 @@ const IMG_FORMATS = [
   { value: 'ico', label: 'ICO (Windows Icon)' },
 ];
 
-export default function FileTools({ downloadFolder, externalFiles, onConsumeExternalFiles }) {
+export default function FileTools({ downloadFolder, externalFiles, onConsumeExternalFiles, proMode = false }) {
+  const displayModes = FILE_MODES.map(m => {
+    if (proMode) return m;
+    if (m.id === 'ocr') return { ...m, label: 'Read Text' };
+    if (m.id === 'exif') return { ...m, label: 'Clean Photo' };
+    if (m.id === 'pdf-merge') return { ...m, label: 'Combine PDFs' };
+    return m;
+  });
   const [mode, setMode] = useState('img-convert');
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [imgFormat, setImgFormat] = useState('webp');
@@ -41,7 +48,14 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
   const [webUrl, setWebUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [outputPath, setOutputPath] = useState('');
+  const [saveDir, setSaveDir] = useState(downloadFolder || '');
+  const [customName, setCustomName] = useState('');
+  const [renameDraft, setRenameDraft] = useState('');
   const [ocrText, setOcrText] = useState('');
+
+  useEffect(() => {
+    if (!saveDir && downloadFolder) setSaveDir(downloadFolder);
+  }, [downloadFolder, saveDir]);
 
   useEffect(() => {
     if (!externalFiles) return;
@@ -75,6 +89,69 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
     }
   };
 
+  const targetDir = saveDir || downloadFolder || undefined;
+
+  const pickSaveDir = async () => {
+    const dir = await window.electronAPI.selectFolder?.();
+    if (dir) setSaveDir(dir);
+  };
+
+  const applyCustomNameIfNeeded = async (producedPath) => {
+    const cleanStem = customName.trim().replace(/[<>:"/\\|?*]/g, '');
+    if (!cleanStem || !producedPath || selectedFiles.length > 1) return producedPath;
+    const sep = producedPath.includes('\\') ? '\\' : '/';
+    const dir = producedPath.slice(0, producedPath.lastIndexOf(sep));
+    const ext = producedPath.includes('.') ? producedPath.slice(producedPath.lastIndexOf('.')) : '';
+    const dest = `${dir}${sep}${cleanStem}${ext}`;
+    if (dest === producedPath) return producedPath;
+    const renamed = await window.electronAPI.renameOrMoveFile?.(producedPath, dest);
+    return renamed?.success ? renamed.filePath : producedPath;
+  };
+
+  const handleRenameOutput = async () => {
+    const cleanStem = renameDraft.trim().replace(/[<>:"/\\|?*]/g, '');
+    if (!cleanStem || !outputPath) return;
+    const sep = outputPath.includes('\\') ? '\\' : '/';
+    const dir = outputPath.slice(0, outputPath.lastIndexOf(sep));
+    const ext = outputPath.includes('.') ? outputPath.slice(outputPath.lastIndexOf('.')) : '';
+    const dest = `${dir}${sep}${cleanStem}${ext}`;
+    const res = await window.electronAPI.renameOrMoveFile?.(outputPath, dest);
+    if (res?.success) {
+      setOutputPath(res.filePath);
+      toast.success(`Renamed to ${cleanStem}${ext}`);
+    } else {
+      toast.error(res?.error || 'Could not rename file');
+    }
+  };
+
+  const handleSaveOcrTxt = async () => {
+    if (!ocrText.trim()) return;
+    const dir = targetDir || (await window.electronAPI.getDownloadsDir?.()) || '';
+    const stem = (customName.trim() || (selectedFiles[0]?.split(/[\\/]/).pop() || 'ocr').replace(/\.[^.]+$/, '') + '_ocr').replace(/[<>:"/\\|?*]/g, '');
+    const dest = `${dir}\\${stem}.txt`;
+    const res = await window.electronAPI.saveTextFile?.(dest, ocrText);
+    if (res?.success) {
+      setOutputPath(res.filePath);
+      toast.success('Saved OCR text as .txt');
+    } else {
+      toast.error(res?.error || 'Could not save .txt');
+    }
+  };
+
+  const moveSelectedFile = (idx, delta) => {
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= selectedFiles.length) return;
+    setSelectedFiles(prev => {
+      const arr = prev.slice();
+      [arr[idx], arr[nextIdx]] = [arr[nextIdx], arr[idx]];
+      return arr;
+    });
+  };
+
+  const removeSelectedFile = (idx) => {
+    setSelectedFiles(prev => prev.filter((_, i) => i !== idx));
+  };
+
   const handleRun = async () => {
     setBusy(true);
     setOutputPath('');
@@ -89,7 +166,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
             outputFormat: imgFormat,
             quality: Number(imgQuality) || 85,
             maxWidth: Number(maxWidth) || 0,
-            outputDir: downloadFolder || undefined,
+            outputDir: targetDir,
           });
           if (r?.success) {
             okCount += 1;
@@ -98,13 +175,13 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
         }
         res = okCount > 0 ? { success: true, filePath: lastPath, batchCount: okCount } : { success: false, error: 'Image conversion failed' };
       } else if (mode === 'img-pdf') {
-        res = await window.electronAPI.imagesToPdf(selectedFiles, downloadFolder || undefined);
+        res = await window.electronAPI.imagesToPdf(selectedFiles, targetDir);
       } else if (mode === 'pdf-merge') {
-        res = await window.electronAPI.mergePdfs(selectedFiles, downloadFolder || undefined);
+        res = await window.electronAPI.mergePdfs(selectedFiles, targetDir);
       } else if (mode === 'pdf-split') {
-        res = await window.electronAPI.splitPdf(selectedFiles[0], pageRanges, downloadFolder || undefined);
+        res = await window.electronAPI.splitPdf(selectedFiles[0], pageRanges, targetDir);
       } else if (mode === 'web-pdf') {
-        res = await window.electronAPI.webpageToPdf(webUrl, downloadFolder || undefined);
+        res = await window.electronAPI.webpageToPdf(webUrl, targetDir);
       } else if (mode === 'ocr') {
         res = await window.electronAPI.runOcr?.(selectedFiles[0]);
         if (res?.success) {
@@ -117,7 +194,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
         let lastPath = '';
         let okCount = 0;
         for (const p of selectedFiles) {
-          const r = await window.electronAPI.scrubExif?.(p, downloadFolder || undefined);
+          const r = await window.electronAPI.scrubExif?.(p, targetDir);
           if (r?.success) {
             okCount += 1;
             lastPath = r.filePath;
@@ -127,11 +204,14 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
       }
 
       if (res?.success) {
-        setOutputPath(res.filePath);
+        const finalPath = await applyCustomNameIfNeeded(res.filePath);
+        setOutputPath(finalPath);
+        const fileName = finalPath.split(/[\\/]/).pop() || '';
+        setRenameDraft(fileName.replace(/\.[^.]+$/, ''));
         toast.success(res.batchCount > 1 ? `Processed ${res.batchCount} files!` : 'File saved!', {
           action: {
             label: 'Open Folder',
-            onClick: () => window.electronAPI.showItemInFolder(res.filePath),
+            onClick: () => window.electronAPI.showItemInFolder(finalPath),
           },
         });
       } else {
@@ -157,7 +237,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
           style={{ '--lg-tab-width': '108px' }}
           value={mode}
           onValueChange={(v) => { setMode(v); setSelectedFiles([]); setOutputPath(''); setOcrText(''); }}
-          items={FILE_MODES.map(m => {
+          items={displayModes.map(m => {
             const Icon = m.icon;
             return {
               value: m.id,
@@ -217,7 +297,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
           >
             <div className={`io-box ${mode === 'ocr' && busy ? 'ocr-scan-wrap' : ''}`}>
               {mode === 'ocr' && busy && <div className="ocr-scanline" aria-hidden="true" />}
-              {(mode === 'img-convert' || mode === 'exif-scrub') && selectedFiles[0] ? (
+              {(mode === 'img-convert' || mode === 'exif') && selectedFiles[0] ? (
                 <img
                   className="io-thumb"
                   src={toLocalImgSrc(selectedFiles[0])}
@@ -242,7 +322,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
             </div>
 
             <div className="io-box">
-              {(mode === 'img-convert' || mode === 'exif-scrub') && outputPath ? (
+              {(mode === 'img-convert' || mode === 'exif') && outputPath ? (
                 <motion.img
                   key={outputPath}
                   className="io-thumb"
@@ -252,7 +332,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
                   animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
                   transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
                 />
-              ) : (mode === 'img-convert' || mode === 'exif-scrub') && selectedFiles[0] ? (
+              ) : (mode === 'img-convert' || mode === 'exif') && selectedFiles[0] ? (
                 <div style={{ width: 52, height: 52, borderRadius: 8, overflow: 'hidden', flexShrink: 0, border: '1px solid var(--border)' }}>
                   <img
                     className="io-thumb is-placeholder-blur"
@@ -263,7 +343,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
                 </div>
               ) : (
                 <div className={`io-thumb ${!outputPath ? 'is-blurred' : ''}`}>
-                  <Sparkles size={18} />
+                  <FileText size={18} />
                 </div>
               )}
               <div style={{ minWidth: 0 }}>
@@ -273,7 +353,13 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: outputPath ? 'var(--success)' : 'var(--accent)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {mode === 'img-convert'
                     ? `${imgFormat.toUpperCase()} · Q${imgQuality || 85}${maxWidth ? ` · ${maxWidth}px` : ''}`
-                    : 'Combined .PDF'}
+                    : mode === 'exif'
+                      ? 'Metadata Stripped'
+                      : mode === 'ocr'
+                        ? 'Extracted Text (.txt)'
+                        : mode === 'pdf-split'
+                          ? `Pages: ${pageRanges || 'all'}`
+                          : 'Combined .PDF'}
                 </div>
               </div>
             </div>
@@ -312,17 +398,83 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
           </div>
         )}
 
+        {(mode === 'pdf-merge' || mode === 'img-pdf') && selectedFiles.length > 1 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span className="form-label">File Order ({selectedFiles.length})</span>
+            <div className="list-stack">
+              {selectedFiles.map((f, idx) => (
+                <div key={`${f}-${idx}`} className="list-row" style={{ padding: '6px 10px' }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)', width: 20 }}>{idx + 1}.</span>
+                  <span style={{ fontSize: 12.5, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {f.split(/[\\/]/).pop()}
+                  </span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button type="button" className="btn-icon" onClick={() => moveSelectedFile(idx, -1)} disabled={idx === 0} title="Move Up">
+                      <ArrowUp size={13} />
+                    </button>
+                    <button type="button" className="btn-icon" onClick={() => moveSelectedFile(idx, 1)} disabled={idx === selectedFiles.length - 1} title="Move Down">
+                      <ArrowDown size={13} />
+                    </button>
+                    <button type="button" className="btn-icon" onClick={() => removeSelectedFile(idx)} title="Remove">
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="form-grid">
+          {selectedFiles.length <= 1 && (
+            <div className="form-field">
+              <label className="form-label">Output Name (optional)</label>
+              <input
+                className="form-input"
+                type="text"
+                value={customName}
+                onChange={e => setCustomName(e.target.value)}
+                placeholder="Auto-generated name"
+              />
+            </div>
+          )}
+          <div className="form-field">
+            <label className="form-label">Save Folder</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="form-input"
+                type="text"
+                readOnly
+                value={saveDir || 'System Downloads'}
+                style={{ flex: 1, opacity: 0.85 }}
+              />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={pickSaveDir}>
+                <Folder size={13} /> Change
+              </button>
+            </div>
+          </div>
+        </div>
+
         {ocrText && !busy && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className="form-label">Extracted Text (Windows Offline OCR)</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => { navigator.clipboard.writeText(ocrText); toast.success('Copied to clipboard'); }}
-              >
-                <Copy size={13} /> Copy Text
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => { navigator.clipboard.writeText(ocrText); toast.success('Copied to clipboard'); }}
+                >
+                  <Copy size={13} /> Copy Text
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={handleSaveOcrTxt}
+                >
+                  <Save size={13} /> Save .txt
+                </button>
+              </div>
             </div>
             <textarea
               className="form-input"
@@ -335,16 +487,32 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
         )}
 
         {outputPath && !busy && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 8, background: 'var(--success-soft)', border: '1px solid rgba(52,211,153,0.25)' }}>
-            <span style={{ fontSize: 12.5, color: 'var(--success)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              Saved: {outputPath}
-            </span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button className="btn-icon" onClick={() => window.electronAPI.openPath(outputPath)} title="Open File" type="button">
-                <ExternalLink size={14} />
-              </button>
-              <button className="btn-icon" onClick={() => window.electronAPI.showItemInFolder(outputPath)} title="Show in Folder" type="button">
-                <Folder size={14} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid rgba(52,211,153,0.25)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 12.5, color: 'var(--success)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                Saved: {outputPath}
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                <button className="btn-icon" onClick={() => window.electronAPI.openPath(outputPath)} title="Open File" type="button">
+                  <ExternalLink size={14} />
+                </button>
+                <button className="btn-icon" onClick={() => window.electronAPI.showItemInFolder(outputPath)} title="Show in Folder" type="button">
+                  <Folder size={14} />
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                className="form-input"
+                type="text"
+                value={renameDraft}
+                onChange={e => setRenameDraft(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleRenameOutput()}
+                placeholder="Rename saved file..."
+                style={{ flex: 1, height: 32, fontSize: 12.5 }}
+              />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleRenameOutput}>
+                <Pencil size={12} /> Rename &amp; Save
               </button>
             </div>
           </div>

@@ -2,17 +2,20 @@ import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import {
-  Trash2, Folder, Film, Search, RotateCcw, ExternalLink, Sparkles,
-  LayoutGrid, List as ListIcon, Play, X,
+  Trash2, Folder, Film, Search, RotateCcw, ExternalLink,
+  LayoutGrid, List as ListIcon, Play, X, Layers, Image as ImageIcon, Music, CheckSquare, Square, Smartphone, Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { toast } from 'sonner';
 import { getHandoffActions } from '../lib/handoff';
 import { isTauri } from '../lib/bridge';
 import PageHeader from '../components/PageHeader';
 import SurfaceCard from '../components/SurfaceCard';
+import HandoffIcon from '../components/HandoffIcon';
 import AnimatedList from '../components/reactbits/AnimatedList';
 import Masonry from '../components/reactbits/Masonry';
 import CountUp from '../components/reactbits/CountUp';
+import HoldButton from '../components/reactbits/HoldButton';
 
 const AUDIO_FORMATS = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'opus'];
 const IMAGE_FORMATS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
@@ -24,12 +27,27 @@ function toLocalSrc(filePath, fallback) {
   return fallback || '';
 }
 
-export default function History({ history, onClearHistory, onRemoveItem, onRedownload, onHandoff }) {
+export default function History({ history, onClearHistory, onRemoveItem, onBulkRemove, onRedownload, onHandoff, onSharePhone }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [viewMode, setViewMode] = useState('grid');
   const [previewItem, setPreviewItem] = useState(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedSet, setSelectedSet] = useState(() => new Set());
+
+  const filterCounts = useMemo(() => {
+    let video = 0;
+    let images = 0;
+    let audio = 0;
+    for (const item of history) {
+      const fmt = (item.format || '').toLowerCase();
+      if (AUDIO_FORMATS.includes(fmt)) audio += 1;
+      else if (IMAGE_FORMATS.includes(fmt)) images += 1;
+      else video += 1;
+    }
+    return { all: history.length, video, images, audio };
+  }, [history]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -60,6 +78,46 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
     }
   };
 
+  const toggleSelect = (originalIndex) => {
+    setSelectedSet(prev => {
+      const next = new Set(prev);
+      if (next.has(originalIndex)) next.delete(originalIndex);
+      else next.add(originalIndex);
+      return next;
+    });
+  };
+
+  const handleClearMissing = async () => {
+    const paths = history.map(h => h.filePath).filter(Boolean);
+    if (paths.length === 0) return;
+    const existsMap = await window.electronAPI.checkFilesExist?.(paths);
+    if (!existsMap) return;
+    const missingIndices = history
+      .map((h, idx) => (h.filePath && existsMap[h.filePath] === false ? idx : -1))
+      .filter(idx => idx !== -1);
+    if (missingIndices.length === 0) {
+      toast.info('All history files still exist on disk');
+      return;
+    }
+    onBulkRemove?.(missingIndices);
+    toast.success(`Removed ${missingIndices.length} missing ${missingIndices.length === 1 ? 'entry' : 'entries'}`);
+  };
+
+  const handleBulkDelete = async (deleteFromDisk) => {
+    const indices = Array.from(selectedSet);
+    if (indices.length === 0) return;
+    if (deleteFromDisk) {
+      const paths = indices.map(i => history[i]?.filePath).filter(Boolean);
+      if (paths.length > 0) {
+        const res = await window.electronAPI.deleteLocalFiles?.(paths);
+        toast.success(`Deleted ${res?.deleted || 0} file(s) from disk`);
+      }
+    }
+    onBulkRemove?.(indices);
+    setSelectedSet(new Set());
+    setSelectMode(false);
+  };
+
   const openInApp = (item) => {
     if (!item) return;
     const fmt = (item.format || '').toLowerCase();
@@ -69,7 +127,7 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
       return;
     }
     if (item.filePath && onHandoff) {
-      onHandoff(item.filePath, { target: 'studio', mode: 'convert' });
+      onHandoff(item.filePath, { target: 'player' });
     } else if (item.thumbnail) {
       setPreviewItem(item);
     }
@@ -83,6 +141,7 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
       return {
         id: String(item.id || originalIndex),
         img: imgSrc,
+        fallbackImg: item.thumbnail && item.thumbnail !== imgSrc ? item.thumbnail : '',
         title: item.title || 'Untitled',
         description: `${(item.format || 'FILE').toUpperCase()} · ${formatDate(item.date)}`,
         rawItem: item,
@@ -106,23 +165,91 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
         }
         right={
           history.length > 0 ? (
-            confirmClear ? (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <button className="btn btn-danger btn-sm" onClick={() => { onClearHistory(); setConfirmClear(false); }}>
-                  Confirm Clear
-                </button>
-                <button className="btn btn-secondary btn-sm" onClick={() => setConfirmClear(false)}>
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button className="btn btn-secondary btn-sm" onClick={() => setConfirmClear(true)}>
-                <Trash2 size={14} /> Clear All
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${selectMode ? 'btn-accent' : 'btn-secondary'}`}
+                onClick={() => {
+                  setSelectMode(!selectMode);
+                  setSelectedSet(new Set());
+                  if (!selectMode) setViewMode('list');
+                }}
+              >
+                <CheckSquare size={13} /> {selectMode ? 'Done' : 'Select'}
               </button>
-            )
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleClearMissing}
+                title="Remove entries whose files were deleted or moved"
+              >
+                <Sparkles size={13} /> Clear Missing
+              </button>
+              <HoldButton
+                onHold={onClearHistory}
+                holdTime={900}
+                size="sm"
+                radius={10}
+                backgroundColor="rgba(255,255,255,0.06)"
+                fillColor="#ef4444"
+                icon={<Trash2 size={14} />}
+                doneLabel="Cleared"
+              >
+                Hold to Clear
+              </HoldButton>
+            </div>
           ) : null
         }
       />
+
+      {selectMode && history.length > 0 && (
+        <SurfaceCard style={{ padding: '10px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}>
+            <span className="tabular"><strong>{selectedSet.size}</strong> selected</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                if (selectedSet.size === filtered.length) setSelectedSet(new Set());
+                else setSelectedSet(new Set(filtered.map(f => f.originalIndex)));
+              }}
+            >
+              {selectedSet.size === filtered.length ? 'Deselect All' : `Select All (${filtered.length})`}
+            </button>
+          </div>
+          {selectedSet.size > 0 && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {onSharePhone && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    const paths = Array.from(selectedSet).map(i => history[i]?.filePath).filter(Boolean);
+                    if (paths.length > 0) onSharePhone(paths);
+                  }}
+                >
+                  <Smartphone size={13} /> Phone Drop
+                </button>
+              )}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleBulkDelete(false)}>
+                Remove Selected
+              </button>
+              <HoldButton
+                onHold={() => handleBulkDelete(true)}
+                holdTime={900}
+                size="sm"
+                radius={10}
+                backgroundColor="rgba(239,68,68,0.16)"
+                fillColor="#ef4444"
+                icon={<Trash2 size={13} />}
+                doneLabel="Deleted"
+              >
+                Hold to Delete Files
+              </HoldButton>
+            </div>
+          )}
+        </SurfaceCard>
+      )}
 
       {history.length > 0 && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 16, flexWrap: 'wrap' }}>
@@ -137,18 +264,26 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
               placeholder="Search history..."
             />
           </div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {['all', 'video', 'images', 'audio'].map(f => (
-              <button
-                key={f}
-                type="button"
-                className={`preset-chip ${filter === f ? 'active' : ''}`}
-                onClick={() => setFilter(f)}
-                style={{ textTransform: 'capitalize' }}
-              >
-                {f}
-              </button>
-            ))}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="filter-segmented">
+              {[
+                { id: 'all', label: 'All', icon: Layers },
+                { id: 'video', label: 'Video', icon: Film },
+                { id: 'images', label: 'Images', icon: ImageIcon },
+                { id: 'audio', label: 'Audio', icon: Music },
+              ].map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`filter-tab ${filter === id ? 'active' : ''}`}
+                  onClick={() => setFilter(id)}
+                >
+                  <Icon size={12} strokeWidth={2} />
+                  <span>{label}</span>
+                  <span className="filter-tab-count">{filterCounts[id]}</span>
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               className="btn-icon"
@@ -167,6 +302,7 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
             {visualMasonryItems.length > 0 && (
               <Masonry
                 items={visualMasonryItems}
+                captions="always"
                 columnWidth={220}
                 gap={14}
                 focusOnHover={true}
@@ -187,7 +323,7 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
                 enableArrowNavigation={false}
                 animation="slide"
                 theme={isLight ? 'light' : 'dark'}
-                accentColor="#0ea5e9"
+                accentColor="var(--accent-strong)"
                 gap={8}
                 renderItem={({ rawItem: item, originalIndex }) => (
                   <div key={item.id || originalIndex} className="list-row" onClick={() => openInApp(item)} style={{ cursor: 'pointer' }}>
@@ -232,10 +368,21 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
             enableArrowNavigation={false}
             animation="slide"
             theme={isLight ? 'light' : 'dark'}
-            accentColor="#0ea5e9"
+            accentColor="var(--accent-strong)"
             gap={8}
             renderItem={({ item, originalIndex }) => (
               <div key={item.id || originalIndex} className="list-row">
+                {selectMode && (
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={(e) => { e.stopPropagation(); toggleSelect(originalIndex); }}
+                    style={{ color: selectedSet.has(originalIndex) ? 'var(--accent)' : 'var(--text-muted)' }}
+                    aria-label="Select item"
+                  >
+                    {selectedSet.has(originalIndex) ? <CheckSquare size={16} /> : <Square size={16} />}
+                  </button>
+                )}
                 {item.thumbnail ? (
                   <img
                     loading="lazy"
@@ -273,7 +420,7 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
                             className="handoff-chip"
                             onClick={(e) => { e.stopPropagation(); onHandoff(item.filePath, action); }}
                           >
-                            <Sparkles size={10} /> {action.label}
+                            <HandoffIcon icon={action.icon} size={11} /> {action.label}
                           </button>
                         ))}
                       </div>
@@ -353,10 +500,10 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
             >
               <motion.div
                 onClick={e => e.stopPropagation()}
-                initial={{ opacity: 0, scale: 0.94 }}
+                initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.94 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                exit={{ opacity: 0, scale: 0.99 }}
+                transition={{ type: 'spring', duration: 0.35, bounce: 0 }}
                 style={{
                   maxWidth: '84vw',
                   maxHeight: '86vh',
@@ -392,7 +539,7 @@ export default function History({ history, onClearHistory, onRemoveItem, onRedow
                         className="handoff-chip"
                         onClick={() => { setPreviewItem(null); onHandoff(previewItem.filePath, action); }}
                       >
-                        <Sparkles size={10} /> {action.label}
+                        <HandoffIcon icon={action.icon} size={11} /> {action.label}
                       </button>
                     ))}
                   </div>
