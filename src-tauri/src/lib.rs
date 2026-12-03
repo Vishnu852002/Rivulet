@@ -30,10 +30,12 @@ struct AppState {
     store_lock: Mutex<()>,
     clip_enabled: Arc<AtomicBool>,
     tray_enabled: Arc<AtomicBool>,
+    power_mode: Arc<Mutex<String>>,
 }
 
 fn hidden_cmd(bin: &Path) -> Command {
     let mut cmd = Command::new(bin);
+    cmd.env("PYTHONIOENCODING", "utf-8");
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
@@ -770,6 +772,8 @@ fn start_download(app: AppHandle, state: tauri::State<AppState>, options: Downlo
             "--js-runtimes".into(), "node".into(),
             "--remote-components".into(), "ejs:github".into(),
             "--no-warnings".into(),
+            "--windows-filenames".into(),
+            "--trim-filenames".into(), "180".into(),
             "--newline".into(),
             "--progress-template".into(),
             "download:{\"status\":\"downloading\",\"percentage\":\"%(progress._percent_str)s\",\"speed\":\"%(progress._speed_str)s\",\"eta\":\"%(progress._eta_str)s\",\"downloaded\":\"%(progress._downloaded_bytes_str)s\",\"total\":\"%(progress._total_bytes_str)s\"}".into(),
@@ -1535,6 +1539,90 @@ fn set_tray_enabled(state: tauri::State<AppState>, enabled: bool) -> bool {
     true
 }
 
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SystemMemoryInfo {
+    used_percent: u32,
+    total_mb: u64,
+    available_mb: u64,
+}
+
+#[cfg(windows)]
+fn query_system_memory() -> SystemMemoryInfo {
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct MEMORYSTATUSEX {
+        dwLength: u32,
+        dwMemoryLoad: u32,
+        ullTotalPhys: u64,
+        ullAvailPhys: u64,
+        ullTotalPageFile: u64,
+        ullAvailPageFile: u64,
+        ullTotalVirtual: u64,
+        ullAvailVirtual: u64,
+        ullAvailExtendedVirtual: u64,
+    }
+    extern "system" {
+        fn GlobalMemoryStatusEx(lpBuffer: *mut MEMORYSTATUSEX) -> i32;
+    }
+    let mut mem = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        dwMemoryLoad: 0,
+        ullTotalPhys: 0,
+        ullAvailPhys: 0,
+        ullTotalPageFile: 0,
+        ullAvailPageFile: 0,
+        ullTotalVirtual: 0,
+        ullAvailVirtual: 0,
+        ullAvailExtendedVirtual: 0,
+    };
+    let ok = unsafe { GlobalMemoryStatusEx(&mut mem) };
+    if ok != 0 {
+        SystemMemoryInfo {
+            used_percent: mem.dwMemoryLoad,
+            total_mb: mem.ullTotalPhys / (1024 * 1024),
+            available_mb: mem.ullAvailPhys / (1024 * 1024),
+        }
+    } else {
+        SystemMemoryInfo { used_percent: 0, total_mb: 0, available_mb: 0 }
+    }
+}
+
+#[cfg(not(windows))]
+fn query_system_memory() -> SystemMemoryInfo {
+    SystemMemoryInfo { used_percent: 0, total_mb: 0, available_mb: 0 }
+}
+
+#[tauri::command]
+fn get_system_memory() -> SystemMemoryInfo {
+    query_system_memory()
+}
+
+#[tauri::command]
+fn set_power_mode(state: tauri::State<AppState>, mode: String) -> bool {
+    if let Ok(mut guard) = state.power_mode.lock() {
+        *guard = mode;
+    }
+    true
+}
+
+fn show_or_recreate_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+    if let Some(cfg) = app.config().app.windows.first() {
+        if let Ok(builder) = tauri::WebviewWindowBuilder::from_config(app, cfg) {
+            if let Ok(win) = builder.build() {
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+        }
+    }
+}
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct StudioOpts {
@@ -2122,6 +2210,7 @@ fn delete_local_files(paths: Vec<String>) -> Value {
 pub fn run() {
     let clip_flag = Arc::new(AtomicBool::new(true));
     let tray_flag = Arc::new(AtomicBool::new(false));
+    let power_flag = Arc::new(Mutex::new("auto".to_string()));
     let state = AppState {
         procs: Mutex::new(HashMap::new()),
         studio_proc: Mutex::new(None),
@@ -2129,15 +2218,12 @@ pub fn run() {
         store_lock: Mutex::new(()),
         clip_enabled: clip_flag.clone(),
         tray_enabled: tray_flag.clone(),
+        power_mode: power_flag.clone(),
     };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.unminimize();
-                let _ = win.show();
-                let _ = win.set_focus();
-            }
+            show_or_recreate_main_window(app);
             if let Some(file_arg) = args.iter().skip(1).find(|a| !a.starts_with('-') && Path::new(a).exists()) {
                 let _ = app.emit("app:open-file", file_arg.clone());
             }
@@ -2153,12 +2239,30 @@ pub fn run() {
         .manage(PhoneDropManager::new())
         .on_window_event(|window, event| {
             if window.label() == "main" {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    let state = window.state::<AppState>();
-                    if state.tray_enabled.load(Ordering::SeqCst) {
-                        api.prevent_close();
-                        let _ = window.hide();
+                let state = window.state::<AppState>();
+                if !state.tray_enabled.load(Ordering::SeqCst) {
+                    return;
+                }
+                let mode = state.power_mode.lock().map(|g| g.clone()).unwrap_or_else(|_| "auto".to_string());
+                let should_unload = mode == "ultra-low"
+                    || (mode == "auto" && query_system_memory().used_percent >= 85);
+
+                match event {
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        if should_unload {
+                            api.prevent_close();
+                            let _ = window.destroy();
+                        } else {
+                            api.prevent_close();
+                            let _ = window.hide();
+                        }
                     }
+                    tauri::WindowEvent::Resized(_) => {
+                        if window.is_minimized().unwrap_or(false) && should_unload {
+                            let _ = window.destroy();
+                        }
+                    }
+                    _ => {}
                 }
             }
         })
@@ -2178,7 +2282,7 @@ pub fn run() {
             }
 
             let show_item = MenuItem::with_id(app, "show", "Show / Hide Rivulet", true, None::<&str>)?;
-            let paste_item = MenuItem::with_id(app, "paste", "Paste & Fetch URL", true, None::<&str>)?;
+            let paste_item = MenuItem::with_id(app, "paste", "Paste && Fetch URL", true, None::<&str>)?;
             let sep_item = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Rivulet", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &paste_item, &sep_item, &quit_item])?;
@@ -2199,17 +2303,16 @@ pub fn run() {
                                 let _ = win.show();
                                 let _ = win.set_focus();
                             }
+                        } else {
+                            show_or_recreate_main_window(app);
                         }
                     }
                     "paste" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.unminimize();
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
+                        show_or_recreate_main_window(app);
                         let _ = app.emit("tray:paste", ());
                     }
                     "quit" => {
+                        app.state::<AppState>().tray_enabled.store(false, Ordering::SeqCst);
                         app.exit(0);
                     }
                     _ => {}
@@ -2308,6 +2411,8 @@ pub fn run() {
             set_context_menu,
             get_launch_file,
             set_tray_enabled,
+            get_system_memory,
+            set_power_mode,
             set_clipboard_watcher,
             get_cookie_sessions,
             detect_best_browser,
@@ -2325,6 +2430,13 @@ pub fn run() {
             get_file_sizes,
             delete_local_files,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Rivulet Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building Rivulet Tauri application")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if app_handle.state::<AppState>().tray_enabled.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

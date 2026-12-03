@@ -36,6 +36,7 @@ export default function Settings({
   speedUnit, onSpeedUnitChange,
   maxConcurrent, onMaxConcurrentChange,
   minimizeToTray, onToggleMinimizeToTray,
+  powerMode = 'auto', onChangePowerMode, systemRamPercent = 0,
   launchAtStartup = false, onToggleLaunchAtStartup,
   clipboardWatcher, onToggleClipboardWatcher,
   miniDropZone = false, onToggleMiniDropZone,
@@ -308,6 +309,42 @@ export default function Settings({
           </div>
           <SquishSwitch checked={minimizeToTray} onChange={() => onToggleMinimizeToTray(!minimizeToTray)} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
         </div>
+
+        {proMode && (
+          <div className="setting-row">
+            <div>
+              <div className="setting-title">
+                Power &amp; RAM Mode
+                {systemRamPercent > 0 && (
+                  <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
+                    (System RAM: {systemRamPercent}%)
+                  </span>
+                )}
+              </div>
+              <div className="setting-desc">
+                Auto pauses WebGL when idle or &ge;75% RAM, and unloads WebView2 in tray at &ge;85% RAM
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { id: 'auto', label: 'Auto' },
+                { id: 'performance', label: 'Performance' },
+                { id: 'eco', label: 'Eco' },
+                { id: 'ultra-low', label: 'Ultra-Low' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={powerMode === opt.id ? 'btn btn-accent' : 'btn'}
+                  style={{ padding: '5px 10px', fontSize: 12 }}
+                  onClick={() => onChangePowerMode?.(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="setting-row">
           <div>

@@ -148,6 +148,9 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [maxConcurrent, setMaxConcurrent] = useState(1);
   const [minimizeToTray, setMinimizeToTray] = useState(false);
+  const [powerMode, setPowerMode] = useState('auto');
+  const [systemRamPercent, setSystemRamPercent] = useState(0);
+  const [isWindowActive, setIsWindowActive] = useState(() => !document.hidden && document.hasFocus());
   const [launchAtStartup, setLaunchAtStartup] = useState(false);
   const [clipboardWatcher, setClipboardWatcher] = useState(true);
   const [miniDropZone, setMiniDropZone] = useState(false);
@@ -263,6 +266,11 @@ export default function App() {
 
         const savedProMode = await getSetting('proMode');
         if (typeof savedProMode === 'boolean') setProMode(savedProMode);
+        const savedPowerMode = await getSetting('powerMode');
+        if (typeof savedPowerMode === 'string' && ['auto', 'performance', 'eco', 'ultra-low'].includes(savedPowerMode)) {
+          setPowerMode(savedPowerMode);
+          window.__TAURI__?.core?.invoke?.('set_power_mode', { mode: savedPowerMode }).catch(() => {});
+        }
 
         if (typeof autoStartState === 'boolean') setLaunchAtStartup(autoStartState);
 
@@ -432,6 +440,51 @@ export default function App() {
     window.electronAPI.storeSet('minimizeToTray', val);
     window.electronAPI.setTrayEnabled?.(val);
   }, []);
+
+  const changePowerMode = useCallback((mode) => {
+    setPowerMode(mode);
+    window.electronAPI.storeSet('powerMode', mode);
+    window.__TAURI__?.core?.invoke?.('set_power_mode', { mode }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const updateActive = () => setIsWindowActive(!document.hidden && document.hasFocus());
+    window.addEventListener('focus', updateActive);
+    window.addEventListener('blur', updateActive);
+    document.addEventListener('visibilitychange', updateActive);
+    return () => {
+      window.removeEventListener('focus', updateActive);
+      window.removeEventListener('blur', updateActive);
+      document.removeEventListener('visibilitychange', updateActive);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const pollRam = async () => {
+      try {
+        const info = await window.__TAURI__?.core?.invoke?.('get_system_memory');
+        if (!cancelled && info && typeof info.usedPercent === 'number') {
+          setSystemRamPercent(info.usedPercent);
+        }
+      } catch {}
+    };
+    pollRam();
+    const id = setInterval(pollRam, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, []);
+
+  const shouldPauseAurora =
+    powerMode === 'eco' ||
+    powerMode === 'ultra-low' ||
+    (powerMode === 'auto' && (!isWindowActive || systemRamPercent >= 75));
+
+  useEffect(() => {
+    document.body.classList.toggle('eco-mode', shouldPauseAurora);
+  }, [shouldPauseAurora]);
 
   const toggleLaunchAtStartup = useCallback(async (val) => {
     const actual = await window.electronAPI.setAutostartEnabled?.(val);
@@ -960,18 +1013,20 @@ export default function App() {
             zIndex: 0,
           }}
         >
-          <SoftAurora
-            color1={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c1}
-            color2={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c2}
-            speed={0.4}
-            brightness={0.65}
-            bandHeight={0.55}
-            bandSpread={1.1}
-            opacity={theme === 'light' ? 0.28 : 0.44}
-            lightMode={theme === 'light'}
-            enableMouseInteraction={false}
-            clickPulse={false}
-          />
+          {!shouldPauseAurora && (
+            <SoftAurora
+              color1={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c1}
+              color2={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c2}
+              speed={0.4}
+              brightness={0.65}
+              bandHeight={0.55}
+              bandSpread={1.1}
+              opacity={theme === 'light' ? 0.28 : 0.44}
+              lightMode={theme === 'light'}
+              enableMouseInteraction={false}
+              clickPulse={false}
+            />
+          )}
         </div>
         <div className="page-container">
           <ErrorBoundary>
@@ -1057,6 +1112,9 @@ export default function App() {
                   )}
                   {activeTab === 'settings' && (
                     <Settings
+                      powerMode={powerMode}
+                      onChangePowerMode={changePowerMode}
+                      systemRamPercent={systemRamPercent}
                       theme={theme}
                       onToggleTheme={toggleTheme}
                       proMode={proMode}
