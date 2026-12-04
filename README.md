@@ -4,7 +4,7 @@
 
 ### *An all-in-one Windows media studio, file converter & web utility.*
 
-Made by **[Vishnuvee](https://vishnuvee.com)** · [Product Page (Coming Soon)](https://rivulet.vishnuvee.com)
+Made by **[Main Page (Down for maintenance )](https://vishnuvee.com)** · [Rivulet](https://rivulet.vishnuvee.com)
 
 Trim or compress local media, convert images & PDFs, strip photo metadata, and download from **1000+ sites** — all from a clean native Windows app.  
 Built with **Tauri v2 (Rust)**, **React + Vite**, and open-source media engines.
