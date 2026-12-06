@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { DownloadCloud, List, History as HistoryIcon, Settings as SettingsIcon, Search, Clapperboard, FileText, Minus, Square, X, PlayCircle, Smartphone, Menu } from 'lucide-react';
+import { DownloadCloud, List, History as HistoryIcon, Settings as SettingsIcon, Search, Clapperboard, FileText, Minus, Square, X, PlayCircle, Smartphone, Menu, Palette, Star } from 'lucide-react';
 import StaggeredMenu from './components/reactbits/StaggeredMenu';
 import AboutModal from './components/AboutModal';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -23,6 +23,11 @@ import Downloader from './pages/Downloader';
 import Queue from './pages/Queue';
 import History from './pages/History';
 import Settings from './pages/Settings';
+import Appearance, { APPEARANCE_PRESETS } from './pages/Appearance';
+import Silk from './components/Silk';
+import DarkVeil from './components/DarkVeil';
+import Threads from './components/Threads';
+import Grainient from './components/Grainient';
 
 if (isTauri()) {
   window.electronAPI = createTauriBridge();
@@ -87,6 +92,9 @@ const ACCENT_PRESETS = {
   violet:  { accent: '#a78bfa', strong: '#8b5cf6', soft: 'rgba(167, 139, 250, 0.12)', border: 'rgba(167, 139, 250, 0.35)', c1: '#7c3aed', c2: '#a78bfa' },
   amber:   { accent: '#fbbf24', strong: '#f59e0b', soft: 'rgba(251, 191, 36, 0.12)',  border: 'rgba(251, 191, 36, 0.35)',  c1: '#d97706', c2: '#fbbf24' },
   rose:    { accent: '#fb7185', strong: '#f43f5e', soft: 'rgba(251, 113, 133, 0.12)', border: 'rgba(251, 113, 133, 0.35)', c1: '#e11d48', c2: '#fb7185' },
+  crimson: { accent: '#ef4444', strong: '#dc2626', soft: 'rgba(239, 68, 68, 0.12)',   border: 'rgba(239, 68, 68, 0.35)',   c1: '#991b1b', c2: '#ef4444' },
+  indigo:  { accent: '#818cf8', strong: '#6366f1', soft: 'rgba(129, 140, 248, 0.12)', border: 'rgba(129, 140, 248, 0.35)', c1: '#4338ca', c2: '#818cf8' },
+  mint:    { accent: '#2dd4bf', strong: '#14b8a6', soft: 'rgba(45, 212, 191, 0.12)',  border: 'rgba(45, 212, 191, 0.35)',  c1: '#0f766e', c2: '#2dd4bf' },
 };
 
 function applyAccentCss(name) {
@@ -96,6 +104,49 @@ function applyAccentCss(name) {
   root.style.setProperty('--accent-strong', p.strong);
   root.style.setProperty('--accent-soft', p.soft);
   root.style.setProperty('--accent-border', p.border);
+}
+
+const DEFAULT_APPEARANCE = APPEARANCE_PRESETS[0].config;
+
+function applyAppearanceCss(cfg) {
+  const c = { ...DEFAULT_APPEARANCE, ...(cfg || {}) };
+  applyAccentCss(c.accentColor);
+  const root = document.documentElement;
+
+  const surfaces = {
+    slate: { base: '#0c0d10', elevated: '#13151a', surface: '#181b22', input: '#14161c', text: '#f1f5f9', sec: '#94a3b8', muted: '#64748b', light: false },
+    oled:  { base: '#000000', elevated: '#09090b', surface: '#101014', input: '#0c0c0f', text: '#f8fafc', sec: '#94a3b8', muted: '#64748b', light: false },
+    mocha: { base: '#141110', elevated: '#1c1816', surface: '#231e1b', input: '#1a1614', text: '#f5efe6', sec: '#b8aba0', muted: '#85776c', light: false },
+    light: { base: '#f4f6fa', elevated: '#ffffff', surface: '#eef1f6', input: '#ffffff', text: '#0f172a', sec: '#475569', muted: '#64748b', light: true },
+  };
+  const s = surfaces[c.surfacePalette] || surfaces.slate;
+  root.classList.toggle('light-mode', s.light);
+  document.body.classList.toggle('light-mode', s.light);
+  root.style.setProperty('--bg-base', s.base);
+  root.style.setProperty('--bg-elevated', s.elevated);
+  root.style.setProperty('--bg-surface', s.surface);
+  root.style.setProperty('--bg-input', s.input);
+  root.style.setProperty('--text-primary', s.text);
+  root.style.setProperty('--text-secondary', s.sec);
+  root.style.setProperty('--text-muted', s.muted);
+
+  const fontMap = {
+    geist: "'Geist Variable', 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif",
+    mono: "'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace",
+  };
+  root.style.setProperty('--font', fontMap[c.fontStyle] || `'${c.fontStyle}', 'Segoe UI', sans-serif`);
+
+  const numericSize = parseInt(c.fontSize, 10);
+  root.style.fontSize = Number.isFinite(numericSize) ? `${numericSize}px` : '14px';
+
+  root.dataset.cardFeel = c.cardFeel || 'glass';
+  if (c.cardFeel === 'outline') {
+    root.style.setProperty('--border', s.light ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.16)');
+    root.style.setProperty('--border-strong', s.light ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.28)');
+  } else {
+    root.style.setProperty('--border', s.light ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)');
+    root.style.setProperty('--border-strong', s.light ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.14)');
+  }
 }
 
 const NAV_ITEMS = [
@@ -133,6 +184,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('downloader');
   const [theme, setTheme] = useState('dark');
   const [accentColor, setAccentColor] = useState('cyan');
+  const [appearance, setAppearance] = useState(DEFAULT_APPEARANCE);
   const [proMode, setProMode] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -177,15 +229,39 @@ export default function App() {
     const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
     if (list.length === 0) return;
     const lower = list[0].toLowerCase();
-    if (/\.(png|jpg|jpeg|webp|bmp|gif|tiff|ico|pdf)$/.test(lower)) {
+    const isDocOrImg = /\.(png|jpg|jpeg|webp|bmp|gif|tiff|ico|pdf)$/.test(lower);
+    const isMedia = /\.(mp4|mkv|mov|webm|avi|mp3|wav|flac|m4a|aac|ogg)$/.test(lower);
+
+    if (activeTab === 'files') {
+      if (!isDocOrImg) {
+        toast.error('Files & Docs only accepts images (PNG, JPG, WebP) and PDFs.');
+        return;
+      }
+      setExternalFiles(list);
+    } else if (activeTab === 'studio') {
+      if (!isMedia) {
+        toast.error('Media Studio only accepts video or audio files.');
+        return;
+      }
+      setExternalStudioFile(list[0]);
+    } else if (activeTab === 'player') {
+      if (!isMedia && !isDocOrImg) {
+        toast.error('Media Player only accepts video, audio, or image files.');
+        return;
+      }
+      setExternalPlayerFile(list[0]);
+    } else if (isDocOrImg) {
       setExternalFiles(list);
       setActiveTab('files');
-    } else {
+    } else if (isMedia) {
       setExternalStudioFile(list[0]);
       setActiveTab('studio');
+    } else {
+      toast.error('Unsupported file type for Rivulet.');
+      return;
     }
     toast.info(`Opened: ${list[0].split(/[\\/]/).pop()}${list.length > 1 ? ` (+${list.length - 1})` : ''}`);
-  }, []);
+  }, [activeTab]);
 
   const processingRef = useRef(false);
   const queueRef = useRef(queue);
@@ -220,8 +296,13 @@ export default function App() {
         document.documentElement.setAttribute('data-theme', savedTheme);
 
         const savedAccent = (await getSetting('accentColor')) || 'cyan';
-        setAccentColor(savedAccent);
-        applyAccentCss(savedAccent);
+        const savedAppearance = await getSetting('appearance');
+        const initialAppearance = savedAppearance && typeof savedAppearance === 'object'
+          ? { ...DEFAULT_APPEARANCE, ...savedAppearance }
+          : { ...DEFAULT_APPEARANCE, accentColor: savedAccent };
+        setAccentColor(initialAppearance.accentColor);
+        setAppearance(initialAppearance);
+        applyAppearanceCss(initialAppearance);
         document.documentElement.style.background = savedTheme === 'light' ? '#f4f6fa' : '#0b0f17';
         document.body.classList.toggle('light-mode', savedTheme === 'light');
         window.electronAPI.setTitleBarTheme(savedTheme);
@@ -239,7 +320,7 @@ export default function App() {
 
         const savedQueue = await getSetting('queue');
         if (Array.isArray(savedQueue) && savedQueue.length > 0) {
-          setQueue(savedQueue.map(item => (
+          setQueue(prev => prev.length > 0 ? prev : savedQueue.map(item => (
             item.status === 'downloading'
               ? { ...item, status: 'paused', processId: null }
               : item
@@ -385,8 +466,35 @@ export default function App() {
   const changeAccentColor = useCallback((next) => {
     const key = ACCENT_PRESETS[next] ? next : 'cyan';
     setAccentColor(key);
-    applyAccentCss(key);
+    setAppearance((prev) => {
+      const updated = { ...prev, accentColor: key };
+      applyAppearanceCss(updated);
+      window.electronAPI.storeSet('appearance', updated);
+      return updated;
+    });
     window.electronAPI.storeSet('accentColor', key);
+  }, []);
+
+  const updateAppearance = useCallback((key, value) => {
+    setAppearance((prev) => {
+      const updated = { ...prev, [key]: value };
+      if (key === 'accentColor') {
+        setAccentColor(value);
+        window.electronAPI.storeSet('accentColor', value);
+      }
+      applyAppearanceCss(updated);
+      window.electronAPI.storeSet('appearance', updated);
+      return updated;
+    });
+  }, []);
+
+  const applyAppearancePreset = useCallback((presetConfig) => {
+    const updated = { ...DEFAULT_APPEARANCE, ...presetConfig };
+    setAccentColor(updated.accentColor);
+    setAppearance(updated);
+    applyAppearanceCss(updated);
+    window.electronAPI.storeSet('accentColor', updated.accentColor);
+    window.electronAPI.storeSet('appearance', updated);
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -1011,20 +1119,80 @@ export default function App() {
             inset: 0,
             pointerEvents: 'none',
             zIndex: 0,
+            opacity: appearance.backdropStyle === 'aurora' ? 1 : (appearance.surfacePalette === 'light' ? 0.35 : 0.45),
           }}
         >
-          {!shouldPauseAurora && (
+          {!shouldPauseAurora && appearance.backdropStyle === 'aurora' && (
             <SoftAurora
               color1={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c1}
               color2={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c2}
-              speed={0.4}
-              brightness={0.65}
-              bandHeight={0.55}
-              bandSpread={1.1}
-              opacity={theme === 'light' ? 0.28 : 0.44}
-              lightMode={theme === 'light'}
+              speed={appearance.backdropConfig?.aurora?.speed ?? 0.4}
+              brightness={appearance.backdropConfig?.aurora?.brightness ?? 0.65}
+              bandHeight={appearance.backdropConfig?.aurora?.bandHeight ?? 0.55}
+              bandSpread={appearance.backdropConfig?.aurora?.bandSpread ?? 1.1}
+              opacity={appearance.surfacePalette === 'light' ? 0.28 : 0.44}
+              lightMode={appearance.surfacePalette === 'light'}
               enableMouseInteraction={false}
               clickPulse={false}
+            />
+          )}
+          {!shouldPauseAurora && appearance.backdropStyle === 'silk' && (
+            <Silk
+              speed={appearance.backdropConfig?.silk?.speed ?? 5}
+              scale={appearance.backdropConfig?.silk?.scale ?? 1}
+              color={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c1}
+              noiseIntensity={appearance.backdropConfig?.silk?.noiseIntensity ?? 1.5}
+              sheen={appearance.backdropConfig?.silk?.sheen ?? 0.5}
+              depth={appearance.backdropConfig?.silk?.depth ?? 0.5}
+              glow={appearance.backdropConfig?.silk?.glow ?? 0.3}
+              ripple={appearance.backdropConfig?.silk?.ripple ?? 1}
+              wave={appearance.backdropConfig?.silk?.wave ?? 1}
+              rotation={appearance.backdropConfig?.silk?.rotation ?? 0}
+              lightMode={appearance.surfacePalette === 'light'}
+            />
+          )}
+          {!shouldPauseAurora && appearance.backdropStyle === 'darkveil' && (
+            <DarkVeil
+              color={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c1}
+              speed={appearance.backdropConfig?.darkveil?.speed ?? 0.5}
+              scale={appearance.backdropConfig?.darkveil?.scale ?? 1}
+              flow={appearance.backdropConfig?.darkveil?.flow ?? 1}
+              warp={appearance.backdropConfig?.darkveil?.warp ?? 0}
+              brightness={appearance.backdropConfig?.darkveil?.brightness ?? 1}
+              sheen={appearance.backdropConfig?.darkveil?.sheen ?? 0}
+              glow={appearance.backdropConfig?.darkveil?.glow ?? 0.4}
+              grain={appearance.backdropConfig?.darkveil?.grain ?? 0.03}
+              rotation={appearance.backdropConfig?.darkveil?.rotation ?? 0}
+            />
+          )}
+          {!shouldPauseAurora && appearance.backdropStyle === 'threads' && (
+            <Threads
+              accentColor={(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c2}
+              speed={appearance.backdropConfig?.threads?.speed ?? 0.6}
+              amplitude={appearance.backdropConfig?.threads?.amplitude ?? 1.7}
+              distance={appearance.backdropConfig?.threads?.distance ?? 0.4}
+              lineCount={appearance.backdropConfig?.threads?.lineCount ?? 90}
+              thickness={appearance.backdropConfig?.threads?.thickness ?? 0.6}
+              softness={appearance.backdropConfig?.threads?.softness ?? 1.3}
+              waves={appearance.backdropConfig?.threads?.waves ?? 1.05}
+              angle={appearance.backdropConfig?.threads?.angle ?? 25}
+              enableMouseInteraction={false}
+            />
+          )}
+          {!shouldPauseAurora && appearance.backdropStyle === 'grainient' && (
+            <Grainient
+              colors={[(ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c1, (ACCENT_PRESETS[accentColor] || ACCENT_PRESETS.cyan).c2, '#0c0d10']}
+              speed={appearance.backdropConfig?.grainient?.speed ?? 1}
+              flow={appearance.backdropConfig?.grainient?.flow ?? 0.8}
+              scale={appearance.backdropConfig?.grainient?.scale ?? 1}
+              angle={appearance.backdropConfig?.grainient?.angle ?? 55}
+              bands={appearance.backdropConfig?.grainient?.bands ?? 1}
+              softness={appearance.backdropConfig?.grainient?.softness ?? 1}
+              silk={appearance.backdropConfig?.grainient?.silk ?? 0.35}
+              grainAmount={appearance.backdropConfig?.grainient?.grainAmount ?? 0.08}
+              contrast={appearance.backdropConfig?.grainient?.contrast ?? 1}
+              saturation={appearance.backdropConfig?.grainient?.saturation ?? 1}
+              lightMode={appearance.surfacePalette === 'light'}
             />
           )}
         </div>
@@ -1108,6 +1276,13 @@ export default function App() {
                       onRedownload={handleRedownload}
                       onHandoff={handleHandoff}
                       onSharePhone={openPhoneDrop}
+                    />
+                  )}
+                  {activeTab === 'appearance' && (
+                    <Appearance
+                      appearance={appearance}
+                      onUpdateAppearance={updateAppearance}
+                      onApplyPreset={applyAppearancePreset}
                     />
                   )}
                   {activeTab === 'settings' && (
@@ -1344,27 +1519,34 @@ export default function App() {
             onClick: () => { setMenuOpen(false); openPhoneDrop([]); },
           },
           {
+            id: 'appearance',
+            text: 'Appearance',
+            icon: Palette,
+            onClick: () => { setActiveTab('appearance'); setMenuOpen(false); },
+          },
+          {
             id: 'settings',
             text: 'Settings',
             icon: SettingsIcon,
             onClick: () => { setActiveTab('settings'); setMenuOpen(false); },
           },
-          {
-            id: 'cmdk',
-            text: 'Command Palette',
-            icon: Search,
-            hint: 'Ctrl+K',
-            onClick: () => { setMenuOpen(false); setCmdOpen(true); },
-          },
         ]}
         footer={
           <>
-            <div className="sm-about-title">About Rivulet · v{appVersion}</div>
+            <div className="sm-about-title">Rivulet · v{appVersion}</div>
             <div className="sm-about-desc">
-              All-in-one local media &amp; file utility. Built for speed, privacy, and zero-clutter workflows.
+              Free, local, zero-telemetry. If Rivulet saves you time, a ★ on GitHub means a lot.
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => { setMenuOpen(false); window.electronAPI?.openExternal?.('https://github.com/Vishnu852002/Rivulet'); }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <Star size={13} /> Star on GitHub
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
                 About &amp; Legal
               </button>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setMenuOpen(false); setShowSetup(true); }}>

@@ -1431,6 +1431,9 @@ async fn run_ocr(image_path: String) -> Value {
     if !Path::new(&image_path).exists() {
         return json!({ "success": false, "error": "Image file not found." });
     }
+    if image_path.to_lowercase().ends_with(".pdf") {
+        return json!({ "success": false, "error": "Scan OCR currently supports images (PNG, JPG, WebP, BMP) — not PDFs." });
+    }
     let ps_script = format!(
         "$ErrorActionPreference='Stop';         Add-Type -AssemblyName System.Runtime.WindowsRuntime;         $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime];         $null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime];         $null = [Windows.Media.Ocr.OcrEngine,Windows.Media.Ocr,ContentType=WindowsRuntime];         function Await($op, $type) {{             $m = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {{ $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.IsGenericMethod }} | Select-Object -First 1;             $task = $m.MakeGenericMethod($type).Invoke($null, @($op));             $task.Wait(); return $task.Result         }};         $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{}')) ([Windows.Storage.StorageFile]);         $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream]);         $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder]);         $bmp = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap]);         $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages();         $res = Await ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult]);         Write-Output $res.Text",
         image_path.replace('\'', "''")
@@ -1450,6 +1453,110 @@ async fn run_ocr(image_path: String) -> Value {
         }
         Ok(Ok(o)) => json!({ "success": false, "error": String::from_utf8_lossy(&o.stderr).trim() }),
         _ => json!({ "success": false, "error": "Windows OCR failed." }),
+    }
+}
+
+fn detect_ai_metadata(path: &PathBuf) -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(bytes) = std::fs::read(path) else { return found; };
+    let slice = if bytes.len() > 512 * 1024 { &bytes[..512 * 1024] } else { &bytes[..] };
+    let text = String::from_utf8_lossy(slice);
+    let lower = text.to_lowercase();
+
+    if lower.contains("c2pa") || lower.contains("jumb") || lower.contains("content credentials") {
+        found.push("C2PA Content Credentials".to_string());
+    }
+    if text.contains("Negative prompt:") && (text.contains("Steps:") || text.contains("Sampler:")) {
+        found.push("Stable Diffusion / A1111".to_string());
+    }
+    if lower.contains("comfyui") || (lower.contains("\"class_type\"") && lower.contains("\"inputs\"")) {
+        found.push("ComfyUI Workflow".to_string());
+    }
+    if lower.contains("midjourney") {
+        found.push("Midjourney".to_string());
+    }
+    if lower.contains("dall-e") || lower.contains("dall·e") {
+        found.push("DALL-E".to_string());
+    }
+    if lower.contains("firefly") {
+        found.push("Adobe Firefly".to_string());
+    }
+    if lower.contains("novelai") {
+        found.push("NovelAI".to_string());
+    }
+    found
+}
+
+#[tauri::command]
+async fn read_exif(app: AppHandle, input_path: String) -> Value {
+    let inp = PathBuf::from(&input_path);
+    if !inp.exists() {
+        return json!({ "success": false, "error": "Input file not found." });
+    }
+    let ai_tags = detect_ai_metadata(&inp);
+    let ext = inp.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    let is_image = matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "tiff" | "tif" | "bmp" | "gif");
+
+    if is_image {
+        #[cfg(windows)]
+        {
+            let path_str = input_path.clone();
+            let res = tauri::async_runtime::spawn_blocking(move || {
+                let ps = format!(
+                    "Add-Type -AssemblyName System.Drawing; $img = [System.Drawing.Image]::FromFile('{}'); $map = @{{}}; foreach ($p in $img.PropertyItems) {{ $name = switch ($p.Id) {{ 0x010F {{'Camera Make'}} 0x0110 {{'Camera Model'}} 0x0131 {{'Software'}} 0x0132 {{'Date Taken'}} 0x9003 {{'Original Date'}} 0x013B {{'Artist'}} 0x8298 {{'Copyright'}} 0x9286 {{'User Comment'}} 0x0002 {{'GPS Latitude'}} 0x0004 {{'GPS Longitude'}} default {{ \"Tag 0x{{0:X4}}\" -f $p.Id }} }}; $val = if ($p.Type -eq 2) {{ [System.Text.Encoding]::UTF8.GetString($p.Value).Trim([char]0).Trim() }} else {{ \"$($p.Len) bytes\" }}; if ($val) {{ $map[$name] = $val }} }}; $img.Dispose(); $map | ConvertTo-Json -Compress",
+                    path_str.replace('\'', "''")
+                );
+                let mut cmd = Command::new("powershell");
+                cmd.args(["-NoProfile", "-NonInteractive", "-Command", &ps]);
+                #[cfg(windows)]
+                cmd.creation_flags(0x08000000);
+                cmd.output()
+            }).await;
+            if let Ok(Ok(o)) = res {
+                if o.status.success() {
+                    let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                    if !text.is_empty() && text != "null" {
+                        if let Ok(tags) = serde_json::from_str::<Value>(&text) {
+                            if tags.is_object() {
+                                return json!({ "success": true, "tags": tags, "aiTags": ai_tags });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let ffprobe = bin_path(&app, "ffprobe.exe");
+    let args = vec![
+        "-v".into(), "quiet".into(),
+        "-print_format".into(), "json".into(),
+        "-show_format".into(),
+        "-show_streams".into(),
+        input_path,
+    ];
+    let res = tauri::async_runtime::spawn_blocking(move || hidden_cmd(&ffprobe).args(&args).output()).await;
+    match res {
+        Ok(Ok(o)) if o.status.success() => {
+            let parsed: Value = serde_json::from_slice(&o.stdout).unwrap_or(json!({}));
+            let mut tags = serde_json::Map::new();
+            if let Some(fmt_tags) = parsed.pointer("/format/tags").and_then(|v| v.as_object()) {
+                for (k, v) in fmt_tags {
+                    tags.insert(k.clone(), v.clone());
+                }
+            }
+            if let Some(streams) = parsed.pointer("/streams").and_then(|v| v.as_array()) {
+                for s in streams {
+                    if let Some(st_tags) = s.get("tags").and_then(|v| v.as_object()) {
+                        for (k, v) in st_tags {
+                            tags.entry(k.clone()).or_insert_with(|| v.clone());
+                        }
+                    }
+                }
+            }
+            json!({ "success": true, "tags": tags })
+        }
+        _ => json!({ "success": false, "tags": {} }),
     }
 }
 
@@ -1636,6 +1743,7 @@ struct StudioOpts {
     output_dir: Option<String>,
     aspect_ratio: Option<String>,
     skip_ranges: Option<Vec<[f64; 2]>>,
+    cover_path: Option<String>,
 }
 
 fn get_duration_secs(ffmpeg: &Path, input: &str) -> f64 {
@@ -1670,6 +1778,8 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
     let inp_is_audio = matches!(inp_ext.as_str(), "mp3" | "m4a" | "flac" | "wav" | "opus" | "aac" | "ogg");
     let ext = if mode == "compress" {
         if inp_is_audio { "mp3".into() } else { "mp4".into() }
+    } else if mode == "cover-video" {
+        "mp4".into()
     } else if mode == "normalize" {
         let requested = options.output_format.unwrap_or_else(|| "same".into());
         if requested == "same" || requested.is_empty() { inp_ext } else { requested }
@@ -1682,10 +1792,28 @@ async fn run_studio_task(app: AppHandle, state: tauri::State<'_, AppState>, opti
 
     let total_dur = get_duration_secs(&ffmpeg, &options.input_path);
     let mut args = vec!["-y".into()];
-    if let Some(ts) = &options.trim_start { if !ts.is_empty() { args.push("-ss".into()); args.push(ts.clone()); } }
-    args.push("-i".into());
-    args.push(options.input_path.clone());
-    if let Some(te) = &options.trim_end { if !te.is_empty() { args.push("-to".into()); args.push(te.clone()); } }
+    if mode == "cover-video" {
+        let cover = options.cover_path.clone().unwrap_or_default();
+        if cover.is_empty() || !PathBuf::from(&cover).exists() {
+            return Ok(json!({ "success": false, "error": "Please select a cover image." }));
+        }
+        args.extend([
+            "-loop".into(), "1".into(),
+            "-i".into(), cover,
+            "-i".into(), options.input_path.clone(),
+            "-c:v".into(), "libx264".into(),
+            "-tune".into(), "stillimage".into(),
+            "-c:a".into(), "aac".into(),
+            "-b:a".into(), "192k".into(),
+            "-pix_fmt".into(), "yuv420p".into(),
+            "-shortest".into(),
+        ]);
+    } else {
+        if let Some(ts) = &options.trim_start { if !ts.is_empty() { args.push("-ss".into()); args.push(ts.clone()); } }
+        args.push("-i".into());
+        args.push(options.input_path.clone());
+        if let Some(te) = &options.trim_end { if !te.is_empty() { args.push("-to".into()); args.push(te.clone()); } }
+    }
 
     if mode == "compress" {
         let mb = options.target_size_mb.unwrap_or(25.0).max(1.0);
@@ -1896,7 +2024,21 @@ fn check_browser_cookie_db(browser: &str) -> Value {
         "edge" => Some(local.join("Microsoft\\Edge\\User Data\\Default\\Network\\Cookies")),
         "brave" => Some(local.join("BraveSoftware\\Brave-Browser\\User Data\\Default\\Network\\Cookies")),
         "vivaldi" => Some(local.join("Vivaldi\\User Data\\Default\\Network\\Cookies")),
+        "helium" => {
+            let p1 = local.join("imput\\Helium\\User Data\\Default\\Network\\Cookies");
+            let p2 = local.join("Helium\\User Data\\Default\\Network\\Cookies");
+            if p1.exists() { Some(p1) } else { Some(p2) }
+        }
         "opera" => Some(roaming.join("Opera Software\\Opera Stable\\Network\\Cookies")),
+        "zen" => {
+            let prof_dir = roaming.join("zen\\Profiles");
+            fs::read_dir(&prof_dir).ok().and_then(|entries| {
+                entries
+                    .filter_map(|e| e.ok().map(|x| x.path()))
+                    .find(|p| p.is_dir() && p.join("cookies.sqlite").exists())
+                    .map(|p| p.join("cookies.sqlite"))
+            })
+        }
         "firefox" => {
             let prof_dir = roaming.join("Mozilla\\Firefox\\Profiles");
             fs::read_dir(&prof_dir).ok().and_then(|entries| {
@@ -1925,7 +2067,7 @@ fn check_browser_cookie_db(browser: &str) -> Value {
 
 #[tauri::command]
 fn detect_best_browser() -> Value {
-    let candidates = ["firefox", "brave", "vivaldi", "edge", "chrome", "opera"];
+    let candidates = ["firefox", "zen", "brave", "helium", "vivaldi", "edge", "chrome", "opera"];
     let mut first_installed: Option<Value> = None;
     for name in candidates {
         let info = check_browser_cookie_db(name);
@@ -1939,6 +2081,39 @@ fn detect_best_browser() -> Value {
         }
     }
     first_installed.unwrap_or_else(|| json!({ "name": "none", "installed": false, "readable": false, "locked": false }))
+}
+
+#[tauri::command]
+fn list_system_fonts() -> Value {
+    #[cfg(windows)]
+    {
+        let ps = "Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name } | Sort-Object -Unique | ConvertTo-Json -Compress";
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", ps]);
+        cmd.creation_flags(0x08000000);
+        if let Ok(o) = cmd.output() {
+            if o.status.success() {
+                let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                if let Ok(arr) = serde_json::from_str::<Value>(&text) {
+                    if arr.is_array() {
+                        return arr;
+                    }
+                }
+            }
+        }
+    }
+    json!([])
+}
+
+#[tauri::command]
+fn list_installed_browsers() -> Value {
+    let candidates = ["firefox", "zen", "brave", "helium", "vivaldi", "edge", "chrome", "opera"];
+    let found: Vec<Value> = candidates
+        .iter()
+        .map(|name| check_browser_cookie_db(name))
+        .filter(|info| info.get("installed").and_then(|v| v.as_bool()).unwrap_or(false))
+        .collect();
+    json!(found)
 }
 
 #[tauri::command]
@@ -2244,8 +2419,7 @@ pub fn run() {
                     return;
                 }
                 let mode = state.power_mode.lock().map(|g| g.clone()).unwrap_or_else(|_| "auto".to_string());
-                let should_unload = mode == "ultra-low"
-                    || (mode == "auto" && query_system_memory().used_percent >= 85);
+                let should_unload = mode != "performance";
 
                 match event {
                     tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -2255,11 +2429,6 @@ pub fn run() {
                         } else {
                             api.prevent_close();
                             let _ = window.hide();
-                        }
-                    }
-                    tauri::WindowEvent::Resized(_) => {
-                        if window.is_minimized().unwrap_or(false) && should_unload {
-                            let _ = window.destroy();
                         }
                     }
                     _ => {}
@@ -2283,9 +2452,10 @@ pub fn run() {
 
             let show_item = MenuItem::with_id(app, "show", "Show / Hide Rivulet", true, None::<&str>)?;
             let paste_item = MenuItem::with_id(app, "paste", "Paste && Fetch URL", true, None::<&str>)?;
+            let downloads_item = MenuItem::with_id(app, "downloads", "Open Downloads Folder", true, None::<&str>)?;
             let sep_item = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Rivulet", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &paste_item, &sep_item, &quit_item])?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &paste_item, &downloads_item, &sep_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("rivulet-tray")
                 .menu(&tray_menu)
@@ -2311,6 +2481,12 @@ pub fn run() {
                         show_or_recreate_main_window(app);
                         let _ = app.emit("tray:paste", ());
                     }
+                    "downloads" => {
+                        let saved = load_store(app);
+                        let dir = saved.get("downloadFolder").and_then(|v| v.as_str()).map(PathBuf::from)
+                            .unwrap_or_else(|| PathBuf::from(get_downloads_dir()));
+                        let _ = Command::new("explorer").arg(dir).spawn();
+                    }
                     "quit" => {
                         app.state::<AppState>().tray_enabled.store(false, Ordering::SeqCst);
                         app.exit(0);
@@ -2318,24 +2494,19 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        if let Some(win) = app.get_webview_window("main") {
-                            let visible = win.is_visible().unwrap_or(true);
-                            let minimized = win.is_minimized().unwrap_or(false);
-                            if visible && !minimized {
-                                let _ = win.set_focus();
-                            } else {
-                                let _ = win.unminimize();
-                                let _ = win.show();
-                                let _ = win.set_focus();
-                            }
+                    let should_open = matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } | TrayIconEvent::DoubleClick {
+                            button: MouseButton::Left,
+                            ..
                         }
+                    );
+                    if should_open {
+                        show_or_recreate_main_window(tray.app_handle());
                     }
                 });
 
@@ -2406,6 +2577,7 @@ pub fn run() {
             cancel_studio_task,
             open_auth_window,
             run_ocr,
+            read_exif,
             scrub_exif,
             get_context_menu_status,
             set_context_menu,
@@ -2416,6 +2588,8 @@ pub fn run() {
             set_clipboard_watcher,
             get_cookie_sessions,
             detect_best_browser,
+            list_installed_browsers,
+            list_system_fonts,
             rename_or_move_file,
             save_text_file,
             webpage_to_pdf,
