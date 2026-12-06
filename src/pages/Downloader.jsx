@@ -538,9 +538,11 @@ export default function Downloader({
         const item = metadata.items[idx];
         if (!item?.url) return;
         const ext = item.ext || (item.isVideo ? 'mp4' : 'jpg');
+        const isYtdl = item.url.startsWith('ytdl:');
+        const cleanUrl = isYtdl ? item.url.slice(5) : item.url;
         onAddToQueue({
-          engine: 'aria2c',
-          url: item.url,
+          engine: isYtdl ? 'ytdlp' : 'aria2c',
+          url: cleanUrl,
           title: `${safeStem} (${idx + 1})`,
           thumbnail: item.thumbnail,
           format: ext,
@@ -725,7 +727,7 @@ export default function Downloader({
           className="url-bar-input"
           type="text"
           value={url}
-          onChange={e => setUrl(e.target.value)}
+          onChange={e => { setUrl(e.target.value); setMetadata(null); setError(''); }}
           onKeyDown={e => e.key === 'Enter' && fetchMetadata()}
           onPaste={handleInputPaste}
           placeholder={MODES.find(m => m.id === mode)?.placeholder}
@@ -1351,26 +1353,38 @@ export default function Downloader({
           )}
         </SurfaceCard>
 
-        {(allHistory.length > 0 ? allHistory.slice(0, 10) : recentHistory.slice(0, 10)).length > 0 && (() => {
-          const recentTen = allHistory.length > 0 ? allHistory.slice(0, 10) : recentHistory.slice(0, 10);
+        {(() => {
+          const source = allHistory.length > 0 ? allHistory : recentHistory;
+          const seen = new Set();
+          const uniqueWithThumb = [];
+          for (const item of source) {
+            const key = item.filePath || item.url || item.id;
+            if (!key || seen.has(key)) continue;
+            const kind = getFileKind(item.filePath, item.format);
+            const localThumb = kind === 'image' && item.filePath && window.electronAPI?.toAssetUrl?.(item.filePath);
+            const resolvedThumb = localThumb || item.thumbnail;
+            if (!resolvedThumb) continue;
+            seen.add(key);
+            uniqueWithThumb.push({ ...item, _resolvedThumb: resolvedThumb });
+            if (uniqueWithThumb.length >= 10) break;
+          }
+          if (uniqueWithThumb.length === 0) return null;
           return (
             <div style={{ marginTop: 22 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <span className="section-label" style={{ marginBottom: 0 }}>Recent Downloads ({recentTen.length})</span>
+                <span className="section-label" style={{ marginBottom: 0 }}>Recent Downloads ({uniqueWithThumb.length})</span>
                 <button className="btn btn-ghost btn-sm" onClick={onOpenHistory} type="button">
                   View all <ArrowUpRight size={13} />
                 </button>
               </div>
-              {recentTen.filter(i => i.thumbnail).length >= 4 && (
+              {uniqueWithThumb.length >= 4 && (
                 <div style={{ marginBottom: 8 }}>
                   <CircularGallery
-                    items={recentTen
-                      .filter(i => i.thumbnail)
-                      .map(i => ({
-                        image: i.thumbnail,
-                        text: (i.title || 'Untitled').slice(0, 24),
-                        raw: i,
-                      }))}
+                    items={uniqueWithThumb.map(i => ({
+                      image: i._resolvedThumb,
+                      text: (i.title || 'Untitled').slice(0, 24),
+                      raw: i,
+                    }))}
                     bend={2}
                     borderRadius={0.23}
                     scrollEase={0.03}

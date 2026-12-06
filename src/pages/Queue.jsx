@@ -24,7 +24,7 @@ export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onP
             'No active or queued downloads'
           ) : (
             <span className="tabular">
-              <CountUp to={downloading} duration={0.4} /> active · <CountUp to={waiting} duration={0.4} /> waiting · <CountUp to={paused} duration={0.4} /> paused · <CountUp to={done} duration={0.4} /> done
+              {downloading} active · {waiting} waiting · {paused} paused · {done} done
             </span>
           )
         }
@@ -47,18 +47,8 @@ export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onP
       />
 
       {queue.length > 0 ? (
-        <AnimatedList
-          items={[...queue].reverse()}
-          frame={false}
-          showGradients={false}
-          displayScrollbar={false}
-          selectOnHover={false}
-          enableArrowNavigation={false}
-          animation="slide"
-          theme={isLight ? 'light' : 'dark'}
-          accentColor="var(--accent-strong)"
-          gap={10}
-          renderItem={(item) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {[...queue].reverse().map((item) => (
             <QueueItem
               key={item.queueId}
               item={item}
@@ -70,8 +60,8 @@ export default function Queue({ queue, onClearCompleted, onCancel, onRemove, onP
               onHandoff={onHandoff}
               speedUnit={speedUnit}
             />
-          )}
-        />
+          ))}
+        </div>
       ) : (
         <SurfaceCard style={{ textAlign: 'center', padding: '44px 24px' }}>
           <ClipboardList size={24} style={{ color: 'var(--text-muted)', marginBottom: 10 }} />

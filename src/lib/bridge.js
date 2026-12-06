@@ -52,6 +52,7 @@ export function createTauriBridge() {
     selectMultipleFiles: () => invoke('select_multiple_files'),
     convertImage: (options) => invoke('convert_image', { options }),
     runOcr: (imagePath) => invoke('run_ocr', { imagePath }),
+    readExif: (inputPath) => invoke('read_exif', { inputPath }),
     scrubExif: (inputPath, outputDir) => invoke('scrub_exif', { inputPath, outputDir: outputDir || null }),
     getContextMenuStatus: () => invoke('get_context_menu_status'),
     setContextMenu: (enabled) => invoke('set_context_menu', { enabled }),
@@ -247,6 +248,8 @@ export function createTauriBridge() {
       cookiesBrowser: cookiesBrowser || null,
     }),
     detectBestBrowser: () => invoke('detect_best_browser'),
+    listInstalledBrowsers: () => invoke('list_installed_browsers'),
+    listSystemFonts: () => invoke('list_system_fonts'),
     renameOrMoveFile: (srcPath, destPath) => invoke('rename_or_move_file', { srcPath, destPath }),
     saveTextFile: (path, content) => invoke('save_text_file', { path, content }),
 
