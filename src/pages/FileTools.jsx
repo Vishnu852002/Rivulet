@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import DropZone from '../components/DropZone';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from '../lib/bridge';
 
@@ -52,6 +53,24 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
   const [customName, setCustomName] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
   const [ocrText, setOcrText] = useState('');
+  const [exifTags, setExifTags] = useState(null);
+  const [aiTags, setAiTags] = useState([]);
+
+  useEffect(() => {
+    if (mode !== 'exif' || selectedFiles.length === 0) {
+      setExifTags(null);
+      setAiTags([]);
+      return;
+    }
+    let cancelled = false;
+    window.electronAPI?.readExif?.(selectedFiles[0]).then((res) => {
+      if (!cancelled && res?.success) {
+        setExifTags(res.tags || {});
+        setAiTags(res.aiTags || []);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [mode, selectedFiles]);
 
   useEffect(() => {
     if (!saveDir && downloadFolder) setSaveDir(downloadFolder);
@@ -69,7 +88,15 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
       if (first.endsWith('.pdf')) setMode(paths.length > 1 ? 'pdf-merge' : 'pdf-split');
       else setMode('img-convert');
     }
-    setSelectedFiles(paths);
+    setSelectedFiles((prev) => {
+      const nextMode = isObj && externalFiles.mode ? externalFiles.mode : (paths[0].toLowerCase().endsWith('.pdf') ? (paths.length > 1 ? 'pdf-merge' : 'pdf-split') : 'img-convert');
+      if (nextMode === 'pdf-merge' && mode === 'pdf-merge') {
+        const merged = [...prev];
+        for (const p of paths) if (!merged.includes(p)) merged.push(p);
+        return merged;
+      }
+      return paths;
+    });
     setOutputPath('');
     setOcrText('');
     onConsumeExternalFiles?.();
@@ -84,7 +111,15 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
 
     const paths = await window.electronAPI.selectMultipleFiles(filters);
     if (paths && paths.length > 0) {
-      setSelectedFiles(type === 'single-img' ? [paths[0]] : paths);
+      if (mode === 'pdf-merge') {
+        setSelectedFiles((prev) => {
+          const merged = [...prev];
+          for (const p of paths) if (!merged.includes(p)) merged.push(p);
+          return merged;
+        });
+      } else {
+        setSelectedFiles(type === 'single-img' ? [paths[0]] : paths);
+      }
       setOutputPath('');
     }
   };
@@ -98,7 +133,7 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
 
   const applyCustomNameIfNeeded = async (producedPath) => {
     const cleanStem = customName.trim().replace(/[<>:"/\\|?*]/g, '');
-    if (!cleanStem || !producedPath || selectedFiles.length > 1) return producedPath;
+    if (!cleanStem || !producedPath || (selectedFiles.length > 1 && mode !== 'pdf-merge' && mode !== 'img-pdf')) return producedPath;
     const sep = producedPath.includes('\\') ? '\\' : '/';
     const dir = producedPath.slice(0, producedPath.lastIndexOf(sep));
     const ext = producedPath.includes('.') ? producedPath.slice(producedPath.lastIndexOf('.')) : '';
@@ -277,14 +312,26 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => pickFiles(mode === 'pdf-merge' || mode === 'pdf-split' ? 'pdf' : mode === 'img-pdf' ? 'pdf-img' : mode === 'ocr' ? 'single-img' : 'img')}
-              disabled={busy}
-            >
-              <Upload size={14} /> Choose Files
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {selectedFiles.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => { setSelectedFiles([]); setOutputPath(''); setOcrText(''); setExifTags(null); setAiTags([]); }}
+                  disabled={busy}
+                >
+                  Remove
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => pickFiles(mode === 'pdf-merge' || mode === 'pdf-split' ? 'pdf' : mode === 'img-pdf' ? 'pdf-img' : mode === 'ocr' ? 'single-img' : 'img')}
+                disabled={busy}
+              >
+                <Upload size={14} /> Choose Files
+              </button>
+            </div>
           </div>
         )}
 
@@ -382,6 +429,16 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
                 <input className="form-input tabular" type="number" min="1" max="100" value={imgQuality} onChange={e => setImgQuality(e.target.value)} />
               </div>
             )}
+            {aiTags.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.02em' }}>AI / Generation Tags:</span>
+                {aiTags.map((tag) => (
+                  <span key={tag} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)' }}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -395,6 +452,16 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
               onChange={e => setPageRanges(e.target.value)}
               placeholder="1-3, 5"
             />
+            {aiTags.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.02em' }}>AI / Generation Tags:</span>
+                {aiTags.map((tag) => (
+                  <span key={tag} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)' }}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -422,11 +489,21 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
                 </div>
               ))}
             </div>
+            {aiTags.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.02em' }}>AI / Generation Tags:</span>
+                {aiTags.map((tag) => (
+                  <span key={tag} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)' }}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         <div className="form-grid">
-          {selectedFiles.length <= 1 && (
+          {(selectedFiles.length <= 1 || mode === 'pdf-merge' || mode === 'img-pdf') && (
             <div className="form-field">
               <label className="form-label">Output Name (optional)</label>
               <input
@@ -454,6 +531,47 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
             </div>
           </div>
         </div>
+
+        {mode === 'exif' && exifTags && !busy && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span className="form-label" style={{ margin: 0 }}>
+                Metadata Found ({Object.keys(exifTags).length} {Object.keys(exifTags).length === 1 ? 'tag' : 'tags'})
+              </span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Will be stripped on scrub</span>
+            </div>
+            {Object.keys(exifTags).length === 0 ? (
+              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>No embedded metadata tags detected in this file.</span>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 6, maxHeight: 160, overflowY: 'auto', paddingRight: 4 }}>
+                {Object.entries(exifTags).map(([k, v]) => (
+                  <div key={k} style={{ padding: '6px 8px', borderRadius: 7, background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.06)', minWidth: 0 }}>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{k}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={String(v)}>{String(v)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {aiTags.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.02em' }}>AI / Generation Tags:</span>
+                {aiTags.map((tag) => (
+                  <span key={tag} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)' }}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {selectedFiles.length === 0 && mode !== 'web-pdf' && (
+          <DropZone
+            label={mode.startsWith('pdf') ? 'Drop PDF files here or click to browse' : 'Drop images here or click to browse'}
+            hint={mode === 'ocr' ? 'Supports PNG, JPG, WebP, BMP' : mode.startsWith('pdf') ? 'Supports .pdf files' : 'Supports PNG, JPG, WebP, BMP, GIF'}
+            onClick={() => pickFiles(mode.startsWith('pdf') ? 'pdf' : 'image')}
+          />
+        )}
 
         {ocrText && !busy && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -483,6 +601,16 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
               onChange={e => setOcrText(e.target.value)}
               style={{ resize: 'vertical', fontFamily: 'inherit' }}
             />
+            {aiTags.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.02em' }}>AI / Generation Tags:</span>
+                {aiTags.map((tag) => (
+                  <span key={tag} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)' }}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -515,6 +643,16 @@ export default function FileTools({ downloadFolder, externalFiles, onConsumeExte
                 <Pencil size={12} /> Rename &amp; Save
               </button>
             </div>
+            {aiTags.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', letterSpacing: '0.02em' }}>AI / Generation Tags:</span>
+                {aiTags.map((tag) => (
+                  <span key={tag} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)' }}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
