@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import DropZone from '../components/DropZone';
 import * as Slider from '@radix-ui/react-slider';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
@@ -17,6 +18,7 @@ const STUDIO_MODES = [
   { id: 'compress', label: 'Compress', icon: Minimize2 },
   { id: 'trim', label: 'Trim / Cut', icon: Scissors },
   { id: 'normalize', label: 'Normalize', icon: Volume2 },
+  { id: 'cover-video', label: 'Cover → Video', icon: FileVideo },
 ];
 
 const OUTPUT_FORMATS = [
@@ -79,6 +81,7 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
   const [outputPath, setOutputPath] = useState('');
   const [saveDir, setSaveDir] = useState(downloadFolder || '');
   const [customName, setCustomName] = useState('');
+  const [coverPath, setCoverPath] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
@@ -186,6 +189,7 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
       trimStart: mode === 'trim' ? trimStart : '',
       trimEnd: mode === 'trim' ? trimEnd : '',
       trimSilence: mode === 'normalize' ? trimSilence : false,
+      coverPath: mode === 'cover-video' ? coverPath : undefined,
       outputDir: saveDir || downloadFolder || undefined,
     });
   };
@@ -510,6 +514,7 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
 
           <div className="form-grid">
             {batchQueue.length === 0 && (
+              <>
               <div className="form-field">
                 <label className="form-label">Output Name (optional)</label>
                 <input
@@ -520,6 +525,31 @@ export default function MediaStudio({ downloadFolder, externalFile, onConsumeExt
                   placeholder="Auto-generated name"
                 />
               </div>
+              {mode === 'cover-video' && (
+                <div className="form-field">
+                  <label className="form-label">Cover Image</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="form-input"
+                      type="text"
+                      readOnly
+                      value={coverPath ? coverPath.split(/[\\/]/).pop() : 'No cover image selected'}
+                      style={{ flex: 1, fontSize: 12.5 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={async () => {
+                        const paths = await window.electronAPI.selectMultipleFiles([{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]);
+                        if (paths?.[0]) setCoverPath(paths[0]);
+                      }}
+                    >
+                      Choose
+                    </button>
+                  </div>
+                </div>
+              )}
+              </>
             )}
             <div className="form-field">
               <label className="form-label">Save Folder</label>
