@@ -12,6 +12,9 @@ const ACCENT_SWATCHES = [
   { id: 'violet', label: 'Violet', color: '#a78bfa' },
   { id: 'amber', label: 'Amber', color: '#fbbf24' },
   { id: 'rose', label: 'Rose', color: '#fb7185' },
+  { id: 'crimson', label: 'Crimson', color: '#ef4444' },
+  { id: 'indigo', label: 'Indigo', color: '#818cf8' },
+  { id: 'mint', label: 'Mint', color: '#2dd4bf' },
 ];
 
 const BROWSERS = [
@@ -66,12 +69,34 @@ export default function Settings({
     });
     window.electronAPI.getEngineStatus?.().then(setEngines).catch(() => {});
     window.electronAPI.getContextMenuStatus?.().then(v => setContextMenuEnabled(Boolean(v))).catch(() => {});
+    window.electronAPI.listInstalledBrowsers?.().then((list) => {
+      if (Array.isArray(list) && list.length > 0) {
+        const labels = {
+          firefox: 'Firefox',
+          zen: 'Zen Browser',
+          brave: 'Brave',
+          helium: 'Helium',
+          vivaldi: 'Vivaldi',
+          edge: 'Microsoft Edge',
+          chrome: 'Google Chrome',
+          opera: 'Opera',
+        };
+        setInstalledBrowsers([
+          { value: 'none', label: 'None' },
+          ...list.map((b) => ({
+            value: b.name,
+            label: `${labels[b.name] || b.name}${b.locked ? ' (Locked)' : ''}`,
+          })),
+        ]);
+      }
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
     setLocalSpeed(speedLimit || '');
   }, [speedLimit]);
 
+  const [installedBrowsers, setInstalledBrowsers] = useState(BROWSERS);
   const handleDetectBrowser = async () => {
     try {
       const res = await window.electronAPI.detectBestBrowser?.();
@@ -213,48 +238,6 @@ export default function Settings({
             </div>
           </div>
           <SquishSwitch checked={proMode} onChange={onToggleProMode} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
-        </div>
-
-        <div className="setting-row">
-          <div>
-            <div className="setting-title">Appearance</div>
-            <div className="setting-desc" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {theme === 'dark' ? <><Moon size={13} /> Dark mode</> : <><Sun size={13} /> Light mode</>}
-            </div>
-          </div>
-          <SquishSwitch checked={theme === 'dark'} onChange={onToggleTheme} width={44} height={24} radius={12} trackColor="rgba(255,255,255,0.14)" trackOnColor="var(--accent-strong)" thumbColor="#ffffff" thumbOnColor="#ffffff" />
-        </div>
-
-        <div className="setting-row">
-          <div>
-            <div className="setting-title">Accent Color</div>
-            <div className="setting-desc">Tints buttons, active pills, and the ambient aurora</div>
-          </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {ACCENT_SWATCHES.map(sw => {
-              const active = accentColor === sw.id;
-              return (
-                <button
-                  key={sw.id}
-                  type="button"
-                  title={sw.label}
-                  aria-label={`Accent ${sw.label}`}
-                  onClick={() => onAccentColorChange?.(sw.id)}
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: 99,
-                    background: sw.color,
-                    border: active ? '2px solid #ffffff' : '2px solid transparent',
-                    boxShadow: active ? `0 0 0 2px ${sw.color}` : 'none',
-                    cursor: 'pointer',
-                    transition: 'transform 0.15s ease',
-                    transform: active ? 'scale(1.12)' : 'scale(1)',
-                  }}
-                />
-              );
-            })}
-          </div>
         </div>
 
         <div className="setting-row">
@@ -415,7 +398,7 @@ export default function Settings({
             <RadixSelect
               value={cookiesBrowser || 'none'}
               onValueChange={onCookiesBrowserChange}
-              options={BROWSERS}
+              options={installedBrowsers}
               style={{ width: 190 }}
             />
           </div>
