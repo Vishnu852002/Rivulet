@@ -1,6 +1,6 @@
 [package]
 name = "rivulet"
-version = "2.3.0"
+version = "2.2.0"
 description = "Rivulet — All-in-One Media, File & Web Utility"
 authors = ["vishnuvee.com"]
 edition = "2021"

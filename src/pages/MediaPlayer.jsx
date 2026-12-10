@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import DropZone from '../components/DropZone';
 import {
   Play, Upload, Subtitles, ShieldAlert, Scissors, Search, Smartphone, Folder, Film, Check,
 } from 'lucide-react';
@@ -274,11 +273,9 @@ export default function MediaPlayer({
           <div className="empty-sub" style={{ marginBottom: 16 }}>
             Supports speed control, N/P frame stepping, S frame snapshots, captions search, SponsorBlock & 9:16 Smart Clipper.
           </div>
-          <DropZone
-            label="Drop video, audio, or image here or click to browse"
-            hint="Supports MP4, MKV, MOV, WebM, MP3, WAV, FLAC, PNG, JPG"
-            onClick={handlePickFile}
-          />
+          <button type="button" className="btn btn-accent" onClick={handlePickFile}>
+            <Upload size={14} /> Choose File
+          </button>
 
           {recentPlayable.length > 0 && (
             <div style={{ marginTop: 22, textAlign: 'left' }}>

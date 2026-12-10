@@ -1,0 +1,18 @@
+[package]
+name = "rivulet-cli"
+version = "0.1.0"
+description = "Standalone CLI/TUI for Rivulet"
+authors = ["vishnuvee.com"]
+edition = "2021"
+
+[[bin]]
+name = "rivulet"
+path = "src/main.rs"
+
+[dependencies]
+rivulet-core = { path = "../rivulet-core" }
+clap = { version = "4", features = ["derive"] }
+ratatui = "0.29"
+crossterm = "0.28"
+unicode-width = "0.2"
+reqwest = { version = "0.12", features = ["blocking"] }
