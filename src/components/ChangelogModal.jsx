@@ -3,10 +3,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Check, X } from 'lucide-react';
 
 const HIGHLIGHTS = [
-  { title: 'Streamlined Navigation & UI', desc: 'Refined 4-tab dock, animated menu drawer, About & Legal modal, and updated UI styling across all views.' },
-  { title: 'Media Player & Studio', desc: 'Dedicated Media Player tab with waveform/playback controls, plus Studio trim, compress, and split-compare tools.' },
-  { title: 'Recent Downloads Gallery', desc: 'Interactive curved gallery for recent thumbnails with a fast, clutter-free local image viewer.' },
-  { title: 'Wi-Fi Phone Drop & Auto-Detect', desc: 'Send files over local Wi-Fi via QR code, plus automatic Spotify music detection in Auto mode.' },
+  { title: 'Dedicated Appearance Page', desc: '6 theme presets, 6 live-tunable backdrops (Soft Aurora, Silk, Dark Veil, Threads, Grainient, Solid), card feels, system fonts, and numeric font sizes.' },
+  { title: 'Studio Cover → Video & Files Polish', desc: 'Mux audio + cover art to MP4 in Studio, plus Merge PDF appending, Output Name support, and AI/Generation tag detection in EXIF Scrub.' },
+  { title: 'Queue & Tray Reliability', desc: 'Fixed the startup queue race condition, added Open Downloads Folder to the tray menu, and enabled ~9 MB tray unloading.' },
 ];
 
 export default function ChangelogModal({ open, version, onClose }) {

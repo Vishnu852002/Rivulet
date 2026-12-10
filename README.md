@@ -65,6 +65,14 @@ Built with **Tauri v2 (Rust)**, **React + Vite**, and open-source media engines.
 2. Verify the **SHA256 checksum** listed in the release notes if desired.
 3. Run the installer.
 
+### 💻 Rivulet CLI & TUI (Power Users)
+Prefer the terminal? Install `rivulet-cli` via **winget** (auto-installs `yt-dlp`, `FFmpeg`, and `aria2c`):
+```powershell
+winget install rivulet
+```
+- **Interactive TUI:** Run `rivulet` (press `/` for the searchable Command Palette, `?` for the Cheat Sheet).
+- **Direct Commands:** `rivulet dl <url>`, `rivulet scrub <file>`, `rivulet status`, `rivulet setup`.
+
 ### Windows says it's unrecognized?
 Rivulet is currently unsigned (no commercial code-signing certificate), so Windows SmartScreen may show an *"Unknown publisher"* warning. Click **More info → Run anyway** to proceed.
 
