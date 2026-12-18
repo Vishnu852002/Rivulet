@@ -2614,3 +2614,124 @@ pub fn run() {
             }
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_file(name: &str, contents: &[u8]) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("rivulet_test_{}_{}", nanos, name));
+        let mut f = fs::File::create(&path).expect("create temp file");
+        f.write_all(contents).expect("write temp file");
+        path
+    }
+
+    #[test]
+    fn parse_semver_tuple_handles_prefixes_and_suffixes() {
+        assert_eq!(parse_semver_tuple("v2.3.0"), (2, 3, 0));
+        assert_eq!(parse_semver_tuple("1.14.2-beta.1"), (1, 14, 2));
+        assert_eq!(parse_semver_tuple("2026.12.11:tag"), (2026, 12, 11));
+        assert_eq!(parse_semver_tuple("3.4"), (3, 4, 0));
+        assert_eq!(parse_semver_tuple("invalid"), (0, 0, 0));
+    }
+
+    #[test]
+    fn is_cookie_lock_matches_known_errors_case_insensitively() {
+        assert!(is_cookie_lock("ERROR: Could not copy Chrome cookie database"));
+        assert!(is_cookie_lock("DPAPI decryption failed"));
+        assert!(is_cookie_lock("Failed due to App-Bound encryption"));
+        assert!(!is_cookie_lock("HTTP Error 404: Not Found"));
+    }
+
+    #[test]
+    fn friendly_cookie_msg_capitalizes_browser_or_falls_back() {
+        assert!(friendly_cookie_msg("chrome").starts_with("Chrome locked its cookie database"));
+        assert!(friendly_cookie_msg("").starts_with("Your browser locked its cookie database"));
+        assert!(friendly_cookie_msg("none").starts_with("Your browser locked its cookie database"));
+    }
+
+    #[test]
+    fn parse_cookies_file_sessions_detects_active_and_ignores_expired() {
+        let missing = std::env::temp_dir().join("rivulet_definitely_missing_cookies.txt");
+        assert_eq!(
+            parse_cookies_file_sessions(&missing),
+            (false, false, false, false, false)
+        );
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let future = now + 86_400;
+        let past = now.saturating_sub(86_400);
+
+        let content = format!(
+            "# Netscape HTTP Cookie File\n\
+             .instagram.com\tTRUE\t/\tTRUE\t{future}\tsessionid\tabc123\n\
+             .youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\ttok\n\
+             .x.com\tTRUE\t/\tTRUE\t{past}\tauth_token\texpired\n\
+             .tiktok.com\tTRUE\t/\tTRUE\t{future}\tsid_tt\t\n\
+             .reddit.com\tTRUE\t/\tTRUE\t{future}\treddit_session\tvalid\n"
+        );
+        let path = temp_file("cookies.txt", content.as_bytes());
+        let sessions = parse_cookies_file_sessions(&path);
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(sessions, (true, true, false, false, true));
+    }
+
+    #[test]
+    fn resolve_login_url_maps_known_hosts_and_keeps_custom_http() {
+        assert_eq!(
+            resolve_login_url("https://www.instagram.com/reel/123"),
+            "https://www.instagram.com/accounts/login/"
+        );
+        assert_eq!(resolve_login_url("https://twitter.com/user"), "https://x.com/i/flow/login");
+        assert_eq!(
+            resolve_login_url("https://youtu.be/dQw4w9WgXcQ"),
+            "https://accounts.google.com/ServiceLogin?service=youtube"
+        );
+        assert_eq!(resolve_login_url("https://www.tiktok.com/@a"), "https://www.tiktok.com/login");
+        assert_eq!(resolve_login_url("https://www.reddit.com/r/rust"), "https://www.reddit.com/login/");
+        assert_eq!(resolve_login_url("https://example.com/login"), "https://example.com/login");
+        assert_eq!(resolve_login_url("not-a-url"), "https://www.instagram.com/accounts/login/");
+    }
+
+    #[test]
+    fn detect_ai_metadata_finds_known_markers_and_handles_missing_files() {
+        let missing = std::env::temp_dir().join("rivulet_missing_ai_image.png");
+        assert!(detect_ai_metadata(&missing).is_empty());
+
+        let clean = temp_file("clean.png", b"plain image bytes with no generator tags");
+        assert!(detect_ai_metadata(&clean).is_empty());
+        let _ = fs::remove_file(&clean);
+
+        let payload = b"header C2PA manifest Negative prompt: blurry Steps: 20 ComfyUI midjourney";
+        let tagged = temp_file("tagged.png", payload);
+        let tags = detect_ai_metadata(&tagged);
+        let _ = fs::remove_file(&tagged);
+
+        assert!(tags.contains(&"C2PA Content Credentials".to_string()));
+        assert!(tags.contains(&"Stable Diffusion / A1111".to_string()));
+        assert!(tags.contains(&"ComfyUI Workflow".to_string()));
+        assert!(tags.contains(&"Midjourney".to_string()));
+    }
+
+    #[test]
+    fn short_ffmpeg_err_skips_banner_and_truncates_long_lines() {
+        let stderr = "ffmpeg version 7.0\nbuilt with gcc\nconfiguration: --enable\nlibx264\nActual failure line";
+        assert_eq!(short_ffmpeg_err(stderr, "fallback"), "Actual failure line");
+        assert_eq!(short_ffmpeg_err("ffmpeg version 7.0\n", "fallback"), "fallback");
+
+        let long = "x".repeat(220);
+        let shortened = short_ffmpeg_err(&long, "fallback");
+        assert_eq!(shortened.len(), 180);
+        assert!(shortened.ends_with("..."));
+    }
+}
