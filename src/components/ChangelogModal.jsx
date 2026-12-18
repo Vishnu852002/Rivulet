@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Check, X } from 'lucide-react';
 
 const HIGHLIGHTS = [
+  { title: 'Bug Fixes & Housekeeping', desc: 'Minor bug fixes and housekeeping. No bugs were harmed, only mildly inconvenienced and asked to leave.' },
   { title: 'Streamlined Navigation & UI', desc: 'Refined 4-tab dock, animated menu drawer, About & Legal modal, and updated UI styling across all views.' },
   { title: 'Media Player & Studio', desc: 'Dedicated Media Player tab with waveform/playback controls, plus Studio trim, compress, and split-compare tools.' },
   { title: 'Recent Downloads Gallery', desc: 'Interactive curved gallery for recent thumbnails with a fast, clutter-free local image viewer.' },
@@ -46,7 +47,7 @@ export default function ChangelogModal({ open, version, onClose }) {
                 </div>
                 <div>
                   <h2 style={{ fontSize: 17, fontWeight: 650, letterSpacing: '-0.02em' }}>
-                    What&apos;s New in Rivulet v{version || (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.2.0')}
+                    What&apos;s New in Rivulet v{version || (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.4.0')}
                   </h2>
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     Freshly updated and ready to go
