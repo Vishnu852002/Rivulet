@@ -7,14 +7,19 @@ const root = path.resolve(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const version = pkg.version;
 
-const nsisDir = path.join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis');
 const exeName = `Rivulet_${version}_x64-setup.exe`;
-const sigPath = path.join(nsisDir, `${exeName}.sig`);
+const candidateDirs = [
+  path.join(root, 'target', 'release', 'bundle', 'nsis'),
+  path.join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis'),
+];
+const nsisDir = candidateDirs.find((dir) => fs.existsSync(path.join(dir, `${exeName}.sig`)));
 
-if (!fs.existsSync(sigPath)) {
-  console.error(`Updater signature not found at: ${sigPath}`);
+if (!nsisDir) {
+  console.error(`Updater signature not found for ${exeName} in:\n- ${candidateDirs.join('\n- ')}`);
   process.exit(1);
 }
+
+const sigPath = path.join(nsisDir, `${exeName}.sig`);
 
 const signature = fs.readFileSync(sigPath, 'utf8').trim();
 const manifest = {
