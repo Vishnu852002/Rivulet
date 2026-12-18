@@ -5,6 +5,7 @@ npm-debug.log*
 # build output
 dist/
 release/
+target/
 src-tauri/target/
 src-tauri/gen/
 
